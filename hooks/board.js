@@ -1,0 +1,392 @@
+// SPDX-FileCopyrightText: 2026 Eser KUBALI
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const vm = require('vm');
+
+const CSV_HEADER =
+  'key,started,project,name,cost_usd,turns,agent_minutes,tokens_total,tokens_output,reuse_pct,reused,new,callers_open,tests,level,model';
+function defaultLedgerDir() {
+  if (process.env.PONYTAIL_BAND_DIR) return process.env.PONYTAIL_BAND_DIR;
+  const xdg = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  return path.join(xdg, 'ponytail', 'band');
+}
+
+let atomicSeq = 0;
+const SLEEP_VIEW = new Int32Array(new SharedArrayBuffer(4));
+const activeLedgerLocks = new Map();
+const LOCK_STALE_MS = 15000;
+const TMP_ORPHAN_RE = /\.tmp\.\d+(?:\.|$)/;
+
+function defaultLockTimeoutMs() {
+  const raw = String(process.env.PONYTAIL_LOCK_TIMEOUT_MS || '').trim();
+  if (/^\d+$/.test(raw)) {
+    const ms = Number(raw);
+    if (Number.isSafeInteger(ms) && ms > 0) return ms;
+  }
+  return 5000;
+}
+
+/** Remove orphaned writeAtomic temporary files older than staleMs in dir. */
+function sweepStaleTempFiles(dir, staleMs = LOCK_STALE_MS) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {
+    return 0;
+  }
+  const cutoff = Date.now() - staleMs;
+  let removed = 0;
+  for (const name of entries) {
+    if (!TMP_ORPHAN_RE.test(name)) continue;
+    const full = path.join(dir, name);
+    try {
+      const st = fs.statSync(full);
+      if (st.isFile() && st.mtimeMs < cutoff) {
+        fs.rmSync(full, { force: true });
+        removed++;
+      }
+    } catch {}
+  }
+  return removed;
+}
+
+function writeAtomic(filePath, content) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}.${++atomicSeq}`;
+  try {
+    fs.writeFileSync(tmp, content, 'utf8');
+    fs.renameSync(tmp, filePath);
+  } catch (err) {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {}
+    throw err;
+  }
+}
+
+/** Serialize read-modify-write ledger mutations across concurrent hook/import processes. */
+function withLedgerLock(ledgerDir, fn, timeoutOrOpts, staleMsArg) {
+  const key = path.resolve(ledgerDir);
+  const depth = activeLedgerLocks.get(key) || 0;
+  if (depth > 0) {
+    activeLedgerLocks.set(key, depth + 1);
+    try {
+      return fn();
+    } finally {
+      activeLedgerLocks.set(key, depth);
+    }
+  }
+
+  const opts = timeoutOrOpts && typeof timeoutOrOpts === 'object'
+    ? timeoutOrOpts
+    : { timeoutMs: timeoutOrOpts, staleMs: staleMsArg };
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : defaultLockTimeoutMs();
+  const staleMs = Number.isFinite(opts.staleMs) && opts.staleMs > 0 ? opts.staleMs : LOCK_STALE_MS;
+
+  fs.mkdirSync(ledgerDir, { recursive: true });
+  // Share the lock with ponytail-agy-band, which writes the same ledgers.
+  const lockPath = path.join(ledgerDir, '.agy-band.lock');
+  const reapPath = `${lockPath}.reap`;
+  const lockToken = `${process.pid}:${Date.now()}:${++atomicSeq}\n`;
+  const readLockToken = p => {
+    try {
+      return fs.readFileSync(p, 'utf8');
+    } catch {
+      return '';
+    }
+  };
+  const deadline = Date.now() + timeoutMs;
+  let acquired = false;
+  while (true) {
+    try {
+      const fd = fs.openSync(lockPath, 'wx');
+      try {
+        fs.writeSync(fd, lockToken);
+      } finally {
+        fs.closeSync(fd);
+      }
+      acquired = true;
+      break;
+    } catch (err) {
+      if (err && err.code !== 'EEXIST') throw err;
+      let reaped = false;
+      try {
+        const st = fs.statSync(lockPath);
+        if (Date.now() - st.mtimeMs > staleMs) {
+          const staleToken = readLockToken(lockPath);
+          let reapAcquired = false;
+          try {
+            try {
+              const rst = fs.statSync(reapPath);
+              if (Date.now() - rst.mtimeMs > staleMs) fs.rmSync(reapPath, { force: true });
+            } catch {}
+            const rfd = fs.openSync(reapPath, 'wx');
+            fs.closeSync(rfd);
+            reapAcquired = true;
+            const st2 = fs.statSync(lockPath);
+            if (Date.now() - st2.mtimeMs > staleMs && readLockToken(lockPath) === staleToken) {
+              fs.rmSync(lockPath, { force: true });
+              reaped = true;
+            }
+          } catch {} finally {
+            if (reapAcquired) {
+              try {
+                fs.rmSync(reapPath, { force: true });
+              } catch {}
+            }
+          }
+        }
+      } catch {}
+      if (reaped) continue;
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting for ledger lock: ${lockPath}`);
+      }
+      Atomics.wait(SLEEP_VIEW, 0, 0, 15);
+    }
+  }
+
+  activeLedgerLocks.set(key, 1);
+  try {
+    sweepStaleTempFiles(ledgerDir, staleMs);
+    return fn();
+  } finally {
+    activeLedgerLocks.delete(key);
+    if (acquired && readLockToken(lockPath) === lockToken) {
+      fs.rmSync(lockPath, { force: true });
+    }
+  }
+}
+const two = n => String(n).padStart(2, '0');
+function formatStamp(ms) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+function csvField(v) {
+  const s = v === null || v === undefined ? '' : String(v);
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function parseCsvLocal(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (c === '"') {
+        quoted = false;
+      } else {
+        field += c;
+      }
+    } else if (c === '"') {
+      quoted = true;
+    } else if (c === ',') {
+      row.push(field);
+      field = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(field);
+      if (row.some(f => f !== '')) rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += c;
+    }
+  }
+  row.push(field);
+  if (row.some(f => f !== '')) rows.push(row);
+  return rows;
+}
+
+function tasksFromLocal(text) {
+  const [head, ...rows] = parseCsvLocal(text);
+  if (!head || !head.includes('key')) return [];
+  const at = (r, col) => r[head.indexOf(col)] ?? '';
+  const num = (r, col) => Number(at(r, col)) || 0;
+  return rows.map(r => ({
+    started: at(r, 'started'),
+    project: at(r, 'project'),
+    name: at(r, 'name'),
+    cost: num(r, 'cost_usd'),
+    turns: num(r, 'turns'),
+    agentMinutes: num(r, 'agent_minutes'),
+    tokens: num(r, 'tokens_total'),
+    reuse: at(r, 'reuse_pct') === '' ? null : num(r, 'reuse_pct'),
+    tests: at(r, 'tests'),
+    level: at(r, 'level'),
+    model: at(r, 'model'),
+  }));
+}
+
+function loadPonytailBoardModule(ponytailDir) {
+  const { stripTypeScriptTypes } = require('module');
+  if (typeof stripTypeScriptTypes !== 'function') {
+    throw new Error('Node stripTypeScriptTypes unavailable');
+  }
+  const bandDir = path.join(ponytailDir, 'hooks', 'band');
+  const boardPath = path.join(bandDir, 'board.ts');
+  const logoPath = path.join(bandDir, 'logo.ts');
+  if (!fs.existsSync(boardPath) || !fs.existsSync(logoPath)) {
+    throw new Error(`Ponytail board sources missing under ${bandDir}`);
+  }
+
+  const compileTs = (tsPath, deps = {}) => {
+    let js = stripTypeScriptTypes(fs.readFileSync(tsPath, 'utf8'));
+    js = js
+      .replace(/^import\s+\{\s*([^}]+)\s*\}\s+from\s+['"](\.\/\w+)['"]/gm, 'const { $1 } = __deps["$2"];')
+      .replace(/^export\s+const\s+(\w+)/gm, 'const $1 = exports.$1')
+      .replace(/^export\s+function\s+(\w+)/gm, 'exports.$1 = $1; function $1');
+    const exports = {};
+    vm.runInNewContext(js, {
+      exports,
+      __deps: deps,
+      JSON,
+      Math,
+      Date,
+      Number,
+      String,
+      Array,
+      Object,
+      RegExp,
+      Set,
+      Map,
+      encodeURIComponent,
+    });
+    return exports;
+  };
+
+  const logo = compileTs(logoPath);
+  return compileTs(boardPath, { './logo': logo });
+}
+
+const BOARD_DATA_RE = /(<script type="application\/json" id="board-data">)[\s\S]*?(<\/script>)/;
+
+function serializeBoardPayload(tasks, now) {
+  return JSON.stringify({ now, tasks })
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+/** Render a standalone HTML board when Ponytail's TypeScript board renderer is not installed. */
+function renderStandaloneBoardHtml(payload) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ponytail Board (Antigravity)</title>
+<style>
+  :root{color-scheme:dark;--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--card:#161b22;--border:#30363d;--accent:#58a6ff}
+  body{margin:0;padding:24px;font:14px/1.5 ui-sans-serif,system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
+  header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:16px}
+  h1{margin:0;font-size:18px;font-weight:600}
+  .meta{color:var(--muted);font-size:12px}
+  .wrap{overflow-x:auto;background:var(--card);border:1px solid var(--border);border-radius:8px}
+  table{width:100%;border-collapse:collapse;text-align:left}
+  th,td{padding:8px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+  th{color:var(--muted);font-weight:500;font-size:12px}
+  td.title{white-space:normal;min-width:220px}
+  tr:last-child td{border-bottom:none}
+  .num{text-align:right;font-variant-numeric:tabular-nums}
+  .empty{padding:24px;color:var(--muted);text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <h1>Ponytail Board</h1>
+  <span class="meta" id="board-summary"></span>
+</header>
+<div class="wrap">
+  <table>
+    <thead>
+      <tr><th>Started</th><th>Project</th><th>Task</th><th class="num">Cost</th><th class="num">Turns</th><th class="num">Min</th><th class="num">Tokens</th><th>Tests</th><th>Level</th><th>Model</th></tr>
+    </thead>
+    <tbody id="board-rows"></tbody>
+  </table>
+</div>
+<script type="application/json" id="board-data">${payload}</script>
+<script>
+(function(){
+  var data = JSON.parse(document.getElementById('board-data').textContent || '{}');
+  var tasks = Array.isArray(data.tasks) ? data.tasks.slice() : [];
+  tasks.sort(function(a,b){ return String(b.started || '').localeCompare(String(a.started || '')); });
+  var totalCost = tasks.reduce(function(s,t){ return s + (Number(t.cost) || 0); }, 0);
+  document.getElementById('board-summary').textContent = tasks.length + ' task(s) · $' + totalCost.toFixed(2);
+  var tbody = document.getElementById('board-rows');
+  if (!tasks.length) {
+    var tr = document.createElement('tr');
+    var td = document.createElement('td');
+    td.colSpan = 10;
+    td.className = 'empty';
+    td.textContent = 'No sessions recorded yet.';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    return;
+  }
+  tasks.forEach(function(t){
+    var tr = document.createElement('tr');
+    var cells = [
+      [t.started || '', ''],
+      [t.project || '', ''],
+      [t.name || '', 'title'],
+      [t.cost ? '$' + Number(t.cost).toFixed(2) : '-', 'num'],
+      [String(t.turns || 0), 'num'],
+      [Number(t.agentMinutes || 0).toFixed(1), 'num'],
+      [Number(t.tokens || 0).toLocaleString(), 'num'],
+      [t.tests || '', ''],
+      [t.level || '', ''],
+      [t.model || '', '']
+    ];
+    cells.forEach(function(pair){
+      var td = document.createElement('td');
+      if (pair[1]) td.className = pair[1];
+      td.textContent = pair[0];
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+})();
+</script>
+</body>
+</html>
+`;
+}
+
+function rebuildBoardHtml(ledgerDir, ponytailDir) {
+  return withLedgerLock(ledgerDir, () => {
+    const csvFiles = fs.readdirSync(ledgerDir).filter(f => f.endsWith('.csv')).sort();
+    const boardFile = path.join(ledgerDir, 'board.html');
+
+    try {
+      const board = loadPonytailBoardModule(ponytailDir);
+      const tasks = csvFiles.flatMap(f => board.tasksFrom(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
+      const html = board.boardHtml(tasks, Date.now());
+      writeAtomic(boardFile, html);
+      return { boardFile, totalTasks: tasks.length, renderer: 'ponytail' };
+    } catch {
+      const tasks = csvFiles.flatMap(f => tasksFromLocal(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
+      const payload = serializeBoardPayload(tasks, Date.now());
+      if (fs.existsSync(boardFile)) {
+        const current = fs.readFileSync(boardFile, 'utf8');
+        if (BOARD_DATA_RE.test(current)) {
+          const updated = current.replace(BOARD_DATA_RE, (_, open, close) => `${open}${payload}${close}`);
+          writeAtomic(boardFile, updated);
+          return { boardFile, totalTasks: tasks.length, renderer: 'fallback' };
+        }
+      }
+      writeAtomic(boardFile, renderStandaloneBoardHtml(payload));
+      return { boardFile, totalTasks: tasks.length, renderer: 'standalone' };
+    }
+  });
+}
+
+module.exports = { CSV_HEADER, defaultLedgerDir, formatStamp, parseCsvLocal, csvField, rebuildBoardHtml, withLedgerLock, writeAtomic };

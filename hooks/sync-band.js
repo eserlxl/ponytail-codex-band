@@ -1,0 +1,120 @@
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const readline = require('node:readline');
+const { CSV_HEADER, defaultLedgerDir, formatStamp, parseCsvLocal, csvField,
+  rebuildBoardHtml, withLedgerLock, writeAtomic } = require('./board');
+
+const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+const uuid = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+function installedPonytail() {
+  if (process.env.PONYTAIL_PLUGIN_DIR) return process.env.PONYTAIL_PLUGIN_DIR;
+  const cache = path.join(codexHome, 'plugins/cache/ponytail/ponytail');
+  if (!fs.existsSync(cache)) return undefined;
+  return path.join(cache, fs.readdirSync(cache).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0] || '');
+}
+
+function validUsage(value) {
+  return value && Number.isSafeInteger(value.total_tokens) && value.total_tokens > 0 &&
+    Number.isSafeInteger(value.output_tokens) && value.output_tokens >= 0 && value.output_tokens <= value.total_tokens;
+}
+
+async function readSession(file) {
+  const id = path.basename(file, '.jsonl').match(uuid)?.[0];
+  if (!id) return;
+  let meta, started, model, title, modern, legacy, fork = false;
+  const turns = new Set();
+  const legacyTurns = new Set();
+  const durations = new Map();
+  const lines = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
+  for await (const line of lines) {
+    let record;
+    try { record = JSON.parse(line); } catch { continue; }
+    const p = record?.payload;
+    if (!p) continue;
+    if (record.type === 'session_meta') {
+      if (p.id !== id) { fork = true; continue; }
+      meta = p;
+      started = Date.parse(p.timestamp || record.timestamp);
+      fork ||= Boolean(p.forked_from_id);
+    }
+    if (record.type === 'token_usage_record' && p.thread_id === id && validUsage(p.thread_token_usage)) {
+      modern = p.thread_token_usage;
+      if (p.turn_id) turns.add(p.turn_id);
+    }
+    if (record.type === 'turn_context') model = p.model || model;
+    if (record.type !== 'event_msg') continue;
+    if (p.type === 'token_count' && validUsage(p.info?.total_token_usage)) legacy = p.info.total_token_usage;
+    if (p.type === 'task_started' && p.turn_id) legacyTurns.add(p.turn_id);
+    if (p.type === 'task_complete' && p.turn_id && Number.isFinite(p.duration_ms) && p.duration_ms >= 0)
+      durations.set(p.turn_id, p.duration_ms);
+    if (p.type === 'user_message' && typeof p.message === 'string' && !title)
+      title = p.message.trim().replace(/\s+/g, ' ').slice(0, 100);
+  }
+  const usage = modern || (!fork && legacy);
+  if (!usage || !meta?.cwd || !Number.isFinite(started)) return;
+  const project = path.basename(meta.cwd) || 'codex';
+  const counted = modern ? turns : legacyTurns;
+  const ms = [...counted].filter(t => durations.has(t)).map(t => durations.get(t));
+  return [`codex-${id}`, formatStamp(started), project, (!fork && title) || `Codex · ${id.slice(-8)}`,
+    '', counted.size || '', ms.length ? (ms.reduce((a,b) => a+b, 0) / 60000).toFixed(1) : '',
+    usage.total_tokens, usage.output_tokens, '', '', '', '', '', '', model ? 'Codex · ' + model.replaceAll('-', ' ') : 'Codex'];
+}
+
+function sync(rows) {
+  const dir = defaultLedgerDir();
+  const groups = new Map();
+  for (const row of rows) {
+    const filename = row[2].replace(/[^\w.-]/g, '_') + '.csv';
+    if (!groups.has(filename)) groups.set(filename, new Map());
+    groups.get(filename).set(row[0], row);
+  }
+  return withLedgerLock(dir, () => {
+    for (const [filename, updates] of groups) {
+      const file = path.join(dir, filename);
+      const contents = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+      const [header, ...prior] = parseCsvLocal(contents);
+      if (header && header.join(',') !== CSV_HEADER) throw new Error('Unknown ledger schema in ' + file);
+      const merged = prior.map(row => {
+        const next = updates.get(row[0]);
+        updates.delete(row[0]);
+        return next && next[7] >= Number(row[7]) ? next : row;
+      });
+      const csv = [CSV_HEADER, ...merged.concat([...updates.values()]).map(row => row.map(csvField).join(','))].join('\n') + '\n';
+      if (csv !== contents) writeAtomic(file, csv);
+    }
+    return rebuildBoardHtml(dir, installedPonytail());
+  });
+}
+
+async function main(args) {
+  if (args.length === 1 && args[0] === '--import') {
+    const rows = [];
+    for (const dir of ['sessions', 'archived_sessions']) {
+      const cwd = path.join(codexHome, dir);
+      if (!fs.existsSync(cwd)) continue;
+      for (const file of fs.globSync('**/rollout-*.jsonl', { cwd })) {
+        const row = await readSession(path.join(cwd, file));
+        if (row) rows.push(row);
+      }
+    }
+    console.log(JSON.stringify({ sessions: rows.length, ...sync(rows) }));
+  } else if (!args.length) {
+    let input = '';
+    process.stdin.setEncoding('utf8');
+    for await (const chunk of process.stdin) input += chunk;
+    const hook = JSON.parse(input);
+    if (hook.hook_event_name === 'Stop' && hook.transcript_path) {
+      const row = await readSession(hook.transcript_path);
+      if (row && row[0] === 'codex-' + hook.session_id) sync([row]);
+    }
+  } else if (args.length === 1 && args[0] === '--help') {
+    console.log('node hooks/sync-band.js --import   Import local Codex history into Ponytail Band');
+  } else throw new Error('Expected --import, --help or a Stop hook on stdin');
+}
+
+if (require.main === module) main(process.argv.slice(2)).catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
