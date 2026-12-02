@@ -98,7 +98,14 @@ async function main(args) {
       const cwd = path.join(codexHome, dir);
       if (!fs.existsSync(cwd)) continue;
       for (const file of fs.globSync('**/rollout-*.jsonl', { cwd })) {
-        const row = await readSession(path.join(cwd, file));
+        const full = path.join(cwd, file);
+        let row;
+        try {
+          row = await readSession(full);
+        } catch (error) {
+          console.error(`skip ${full}: ${error.message}`);
+          continue;
+        }
         if (row) rows.push(row);
       }
     }
