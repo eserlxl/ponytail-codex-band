@@ -29,6 +29,18 @@ function validUsage(value) {
     Number.isSafeInteger(value.output_tokens) && value.output_tokens >= 0 && value.output_tokens <= value.total_tokens;
 }
 
+/** Extract and normalize a prompt title from a Codex event payload. */
+function eventTitle(p) {
+  let raw;
+  if (p.type === 'user_message' && typeof p.message === 'string') raw = p.message;
+  else if (p.type === 'item_completed' && p.item?.type === 'UserMessage' && Array.isArray(p.item.content))
+    raw = p.item.content
+      .filter(part => part?.type === 'text' && typeof part.text === 'string')
+      .map(part => part.text)
+      .join(' ');
+  return raw ? raw.trim().replace(/\s+/g, ' ').slice(0, 100) : '';
+}
+
 async function readSession(file) {
   const id = path.basename(file, '.jsonl').match(uuid)?.[0];
   if (!id) return;
@@ -58,8 +70,7 @@ async function readSession(file) {
     if (p.type === 'task_started' && p.turn_id) legacyTurns.add(p.turn_id);
     if (p.type === 'task_complete' && p.turn_id && Number.isFinite(p.duration_ms) && p.duration_ms >= 0)
       durations.set(p.turn_id, p.duration_ms);
-    if (p.type === 'user_message' && typeof p.message === 'string' && !title)
-      title = p.message.trim().replace(/\s+/g, ' ').slice(0, 100);
+    if (!title) title = eventTitle(p);
   }
   const usage = modern || (!fork && legacy);
   if (!usage || !meta?.cwd || !Number.isFinite(started)) return;

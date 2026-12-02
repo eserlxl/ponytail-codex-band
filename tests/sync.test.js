@@ -203,3 +203,68 @@ test('history import skips legacy forks, truncates user titles to 100 chars, and
   assert.equal(durationRow[5], '1');
   assert.equal(durationRow[6], '2.0');
 });
+
+test('history import reads titles from item_completed UserMessage and preserves fork titles', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
+  const sessions = path.join(dir, 'sessions');
+  fs.mkdirSync(sessions, { recursive: true });
+
+  const simpleId = '00000000-0000-0000-0000-000000000021';
+  const multiId = '00000000-0000-0000-0000-000000000022';
+  const forkId = '00000000-0000-0000-0000-000000000023';
+  const meta = (id, extra = {}) => ({
+    type: 'session_meta',
+    payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z', ...extra },
+  });
+  const usage = threadId => ({
+    type: 'token_usage_record',
+    payload: { thread_id: threadId, turn_id: 'turn-1', thread_token_usage: { total_tokens: 120, output_tokens: 30 } },
+  });
+  const userMessage = (id, content) => ({
+    type: 'event_msg',
+    payload: { type: 'item_completed', item: { type: 'UserMessage', id, content } },
+  });
+  const writeRollout = (id, records) => {
+    fs.writeFileSync(
+      path.join(sessions, `rollout-${id}.jsonl`),
+      records.map(r => JSON.stringify(r)).join('\n') + '\n',
+    );
+  };
+
+  writeRollout(simpleId, [
+    meta(simpleId),
+    usage(simpleId),
+    userMessage('msg-1', [{ type: 'text', text: 'Fix the parser' }]),
+  ]);
+  writeRollout(multiId, [
+    meta(multiId),
+    usage(multiId),
+    userMessage('msg-2', [
+      { type: 'image', image_url: 'https://example.com/a.png' },
+      { type: 'text', text: '  Fix\n  the   ' },
+      { type: 'text', text: 'parser ' + 'x'.repeat(110) },
+    ]),
+    userMessage('msg-3', [{ type: 'text', text: 'Later prompt ignored' }]),
+  ]);
+  writeRollout(forkId, [
+    meta(forkId, { forked_from_id: simpleId }),
+    usage(forkId),
+    userMessage('msg-4', [{ type: 'text', text: 'Fork prompt ignored' }]),
+  ]);
+
+  const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
+
+  assert.equal(res.status, 0);
+  const result = JSON.parse(res.stdout);
+  assert.equal(result.sessions, 3);
+  assert.equal(result.totalTasks, 3);
+  const [header, ...rows] = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'));
+  const nameCol = header.indexOf('name');
+  assert.equal(nameCol, 3);
+  const byKey = new Map(rows.map(row => [row[0], row]));
+  assert.equal(byKey.get(`codex-${simpleId}`)[nameCol], 'Fix the parser');
+  assert.equal(byKey.get(`codex-${multiId}`)[nameCol], ('Fix the parser ' + 'x'.repeat(110)).slice(0, 100));
+  assert.equal(byKey.get(`codex-${forkId}`)[nameCol], `Codex · ${forkId.slice(-8)}`);
+});
