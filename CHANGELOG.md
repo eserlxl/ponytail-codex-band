@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to `ponytail-codex-band` are documented in this file.
+
+## [Unreleased]
+
+### Added
+- Release helper `scripts/bump-version.sh` (`major|minor|patch|X.Y.Z`, `-m`/`--message`, `--dry-run`, `--gate`) bumps `.codex-plugin/plugin.json`, `package.json` and this changelog in lockstep, adapted from ponytail-agy-band.
+- The Ponytail board template is also found in the Claude Code plugin cache; versions without `hooks/band/board.ts` are skipped.
+
+### Fixed
+- Task titles come from the `item_completed` / `UserMessage` records current Codex rollouts write; before, every session got the generated `Codex · <id>` title.
+- Titles are cut at a character boundary, so an emoji at the 100-character limit is no longer split.
+- A standalone board is regenerated on every sync instead of keeping its first template forever.
+- The standalone board title no longer says "Antigravity".
+- The temp-file sweep no longer deletes ledgers whose names contain `.tmp.<n>`, such as `foo.tmp.1.csv`.
+- One unreadable rollout file no longer aborts `--import`; it is skipped with a warning.
+
+### Changed
+- `npm test` runs only `tests/**/*.test.js`, so a nested checkout or worktree no longer adds its copy of the suite.
+- README trimmed to a landing page in English; paths, environment variables and counting rules moved to `docs/how-it-works.md`, which now also covers `XDG_CONFIG_HOME`, `PONYTAIL_LOCK_TIMEOUT_MS`, fork titles and board reuse.
+
+## [0.1.0] - 2026-12-02
+
+### Added
+- Stop hook and `--import` that write Codex session token usage to the Ponytail Band ledgers and rebuild the board.

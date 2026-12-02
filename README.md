@@ -55,6 +55,8 @@ There are no maintainer docs yet; see [Development](#development).
 npm test
 ```
 
+To release, run `scripts/bump-version.sh <major|minor|patch|X.Y.Z> --gate`: it runs the tests, then moves the `[Unreleased]` notes in [CHANGELOG.md](CHANGELOG.md) under the new version and updates `.codex-plugin/plugin.json` and `package.json`. It does not commit or tag; `--dry-run` previews the change.
+
 ## License
 
 GPL-3.0-or-later: this project is licensed under the GNU General Public License, version 3 or (at your option) any later version. The license text is in the [LICENSE](LICENSE) file.
