@@ -185,6 +185,8 @@ test('history import skips legacy forks, truncates user titles to 100 chars, and
     tokenCount,
     { type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } },
     { type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-1', duration_ms: 120000 } },
+    { type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-2' } },
+    { type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-2', duration_ms: 60000 } },
   ]);
 
   const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
@@ -200,8 +202,8 @@ test('history import skips legacy forks, truncates user titles to 100 chars, and
   assert.equal(byKey.has(`codex-${forkId}`), false);
   assert.equal(byKey.get(`codex-${titleId}`)[3], longMessage.slice(0, 100));
   const durationRow = byKey.get(`codex-${durationId}`);
-  assert.equal(durationRow[5], '1');
-  assert.equal(durationRow[6], '2.0');
+  assert.equal(durationRow[5], '2');
+  assert.equal(durationRow[6], '3.0');
 });
 
 test('history import reads titles from item_completed UserMessage and preserves fork titles', t => {
