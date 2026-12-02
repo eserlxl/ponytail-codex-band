@@ -44,7 +44,9 @@ test('Stop and history import share idempotent session rows and preserve foreign
   assert.deepEqual(kept, foreign);
   assert.deepEqual(parent.slice(7,9), ['100','20']);
   assert.deepEqual(subagent.slice(7,9), ['41','9']);
-  assert.match(fs.readFileSync(result.boardFile,'utf8'), /older, task/);
+  const board = fs.readFileSync(result.boardFile,'utf8');
+  assert.match(board, /older, task/);
+  assert.match(board, /<title>Ponytail Board<\/title>/);
 });
 
 test('the ledger lock sweep removes stale writeAtomic temp files and preserves ledgers', t => {
