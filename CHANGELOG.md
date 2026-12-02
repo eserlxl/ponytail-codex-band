@@ -9,6 +9,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - The Ponytail board template is also found in the Claude Code plugin cache; versions without `hooks/band/board.ts` are skipped.
 
 ### Fixed
+- Rewriting a ledger keeps its file permissions; a 0600 ledger no longer becomes 0644.
 - Task titles come from the `item_completed` / `UserMessage` records current Codex rollouts write; before, every session got the generated `Codex · <id>` title.
 - Titles are cut at a character boundary, so an emoji at the 100-character limit is no longer split.
 - A standalone board is regenerated on every sync instead of keeping its first template forever.
