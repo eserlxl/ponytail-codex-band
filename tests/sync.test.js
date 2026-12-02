@@ -49,6 +49,33 @@ test('Stop and history import share idempotent session rows and preserve foreign
   assert.match(board, /<title>Ponytail Board<\/title>/);
 });
 
+test('history import regenerates standalone boards and refreshes preserved Ponytail pages', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
+  const dataBlock = '<script type="application/json" id="board-data">{}</script>';
+
+  function importBoard(name, html) {
+    const bandDir = path.join(dir, name);
+    fs.mkdirSync(bandDir);
+    const boardFile = path.join(bandDir, 'board.html');
+    fs.writeFileSync(boardFile, html);
+    const output = execFileSync(process.execPath, ['--no-warnings', script, '--import'], {
+      env: { ...env, PONYTAIL_BAND_DIR: bandDir }, timeout: 5000, encoding: 'utf8',
+    });
+    return { renderer: JSON.parse(output).renderer, html: fs.readFileSync(boardFile, 'utf8') };
+  }
+
+  const standalone = importBoard('standalone', `<html><head><title>Old</title></head><body><span id="board-summary"></span>${dataBlock}</body></html>`);
+  assert.equal(standalone.renderer, 'standalone');
+  assert.match(standalone.html, /<title>Ponytail Board<\/title>/);
+
+  const ponytail = importBoard('ponytail', `<html><body>KEEP-ME${dataBlock}</body></html>`);
+  assert.equal(ponytail.renderer, 'fallback');
+  assert.match(ponytail.html, /KEEP-ME/);
+  assert.match(ponytail.html, /id="board-data">\{"now":\d+,"tasks":\[\]\}<\/script>/);
+});
+
 test('the ledger lock sweep removes stale writeAtomic temp files and preserves ledgers', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
