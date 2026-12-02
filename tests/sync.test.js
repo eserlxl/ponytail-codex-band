@@ -93,3 +93,54 @@ test('history import skips unreadable rollout entries and imports valid sessions
   assert.equal(rows.length, 2);
   assert.equal(rows[1][0], 'codex-' + id);
 });
+
+test('history import finds the newest Ponytail board in cache order and honors the override', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = path.join(dir, 'home');
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    CODEX_HOME: path.join(dir, 'codex'),
+    PONYTAIL_BAND_DIR: path.join(dir, 'band'),
+  };
+  delete env.PONYTAIL_PLUGIN_DIR;
+  const cachePath = 'plugins/cache/ponytail/ponytail';
+  const claudeCache = path.join(home, '.claude', cachePath);
+  const codexCache = path.join(env.CODEX_HOME, cachePath);
+
+  function writeBoard(pluginDir, title) {
+    const band = path.join(pluginDir, 'hooks', 'band');
+    fs.mkdirSync(band, { recursive: true });
+    fs.writeFileSync(path.join(band, 'logo.ts'), `export const logo: string = ${JSON.stringify(title)};\n`);
+    fs.writeFileSync(path.join(band, 'board.ts'), `import { logo } from './logo';
+export function tasksFrom(text: string) { return text.trim().split('\\n').slice(1); }
+export function boardHtml(tasks: string[], now: number) { return '<h1>' + logo + '</h1>'; }
+`);
+  }
+
+  function checkBoard(title, childEnv = env) {
+    const output = execFileSync(process.execPath, ['--no-warnings', script, '--import'], {
+      env: childEnv, timeout: 5000, encoding: 'utf8',
+    });
+    const result = JSON.parse(output);
+    assert.equal(result.renderer, 'ponytail');
+    assert.equal(fs.readFileSync(result.boardFile, 'utf8'), `<h1>${title}</h1>`);
+  }
+
+  writeBoard(path.join(claudeCache, '1.9.0'), 'Older Claude board');
+  writeBoard(path.join(claudeCache, '1.10.0'), 'Claude board');
+  fs.mkdirSync(path.join(claudeCache, '1.11.0'), { recursive: true });
+  fs.mkdirSync(path.dirname(codexCache), { recursive: true });
+  fs.writeFileSync(codexCache, '');
+  checkBoard('Claude board');
+
+  fs.rmSync(codexCache);
+  writeBoard(path.join(codexCache, '1.0.0'), 'Codex board');
+  checkBoard('Codex board');
+
+  const override = path.join(dir, 'override');
+  writeBoard(override, 'Override board');
+  checkBoard('Override board', { ...env, PONYTAIL_PLUGIN_DIR: override });
+});

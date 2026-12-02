@@ -13,9 +13,15 @@ const uuid = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 function installedPonytail() {
   if (process.env.PONYTAIL_PLUGIN_DIR) return process.env.PONYTAIL_PLUGIN_DIR;
-  const cache = path.join(codexHome, 'plugins/cache/ponytail/ponytail');
-  if (!fs.existsSync(cache)) return undefined;
-  return path.join(cache, fs.readdirSync(cache).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0] || '');
+  for (const home of [codexHome, path.join(os.homedir(), '.claude')]) {
+    const cache = path.join(home, 'plugins/cache/ponytail/ponytail');
+    let versions;
+    try { versions = fs.readdirSync(cache); } catch { continue; }
+    for (const version of versions.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))) {
+      const dir = path.join(cache, version);
+      if (fs.existsSync(path.join(dir, 'hooks/band/board.ts'))) return dir;
+    }
+  }
 }
 
 function validUsage(value) {
