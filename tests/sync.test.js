@@ -144,3 +144,62 @@ export function boardHtml(tasks: string[], now: number) { return '<h1>' + logo +
   writeBoard(override, 'Override board');
   checkBoard('Override board', { ...env, PONYTAIL_PLUGIN_DIR: override });
 });
+
+test('history import skips legacy forks, truncates user titles to 100 chars, and sums turn durations', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
+  const sessions = path.join(dir, 'sessions');
+  fs.mkdirSync(sessions, { recursive: true });
+
+  const forkId = '00000000-0000-0000-0000-000000000011';
+  const titleId = '00000000-0000-0000-0000-000000000012';
+  const durationId = '00000000-0000-0000-0000-000000000013';
+  const meta = (id, extra = {}) => ({
+    type: 'session_meta',
+    payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z', ...extra },
+  });
+  const tokenCount = {
+    type: 'event_msg',
+    payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 100, output_tokens: 20 } } },
+  };
+  const writeRollout = (id, records) => {
+    fs.writeFileSync(
+      path.join(sessions, `rollout-${id}.jsonl`),
+      records.map(r => JSON.stringify(r)).join('\n') + '\n',
+    );
+  };
+
+  const longMessage = 'a'.repeat(100) + 'b'.repeat(50);
+  writeRollout(forkId, [
+    meta(forkId, { forked_from_id: '00000000-0000-0000-0000-000000000010' }),
+    tokenCount,
+  ]);
+  writeRollout(titleId, [
+    meta(titleId),
+    tokenCount,
+    { type: 'event_msg', payload: { type: 'user_message', message: longMessage } },
+  ]);
+  writeRollout(durationId, [
+    meta(durationId),
+    tokenCount,
+    { type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } },
+    { type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-1', duration_ms: 120000 } },
+  ]);
+
+  const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
+
+  assert.equal(res.status, 0);
+  const result = JSON.parse(res.stdout);
+  assert.equal(result.sessions, 2);
+  assert.equal(result.totalTasks, 2);
+  const [header, ...rows] = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'));
+  assert.equal(header.join(','), CSV_HEADER);
+  assert.equal(rows.length, 2);
+  const byKey = new Map(rows.map(row => [row[0], row]));
+  assert.equal(byKey.has(`codex-${forkId}`), false);
+  assert.equal(byKey.get(`codex-${titleId}`)[3], longMessage.slice(0, 100));
+  const durationRow = byKey.get(`codex-${durationId}`);
+  assert.equal(durationRow[5], '1');
+  assert.equal(durationRow[6], '2.0');
+});
