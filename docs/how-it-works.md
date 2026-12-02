@@ -1,0 +1,15 @@
+# How it works
+
+Where the plugin reads and writes, and how it turns Codex rollout records into board rows.
+
+## Paths and environment
+
+The command scans the rollout records in `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`. The default Codex directory is `~/.codex`, and the board lives at `~/.config/ponytail/band/board.html`. You can change the target with `PONYTAIL_BAND_DIR`. The plugin uses the installed Ponytail board template; for a different installation, set `PONYTAIL_PLUGIN_DIR`. If no template is found, it generates standalone HTML.
+
+## How tokens are counted
+
+Each session is written once, under its full ID. Subagents appear on separate rows. Total and output tokens come from Codex's cumulative counters. Cache and reasoning tokens are not added to the total a second time. For older records, the last valid usage summary is read. Forked sessions that carry no counter separating their own usage are skipped. The model column shows the last model seen, and the duration field shows the measured time of the turns completed in the record. Because usage data gives no dollar cost, Ponytail level or test result, those fields stay empty.
+
+## What is written
+
+The CSV and HTML stay local. If the record has one, up to the first 100 characters of the first user message are written to the board as the task title. Existing Claude and Antigravity records are kept.
