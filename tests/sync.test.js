@@ -170,7 +170,7 @@ test('history import skips legacy forks, truncates user titles to 100 chars, and
     );
   };
 
-  const longMessage = 'a'.repeat(100) + 'b'.repeat(50);
+  const longMessage = 'a'.repeat(99) + '\u{1F600}' + 'b'.repeat(50);
   writeRollout(forkId, [
     meta(forkId, { forked_from_id: '00000000-0000-0000-0000-000000000010' }),
     tokenCount,
@@ -200,7 +200,7 @@ test('history import skips legacy forks, truncates user titles to 100 chars, and
   assert.equal(rows.length, 2);
   const byKey = new Map(rows.map(row => [row[0], row]));
   assert.equal(byKey.has(`codex-${forkId}`), false);
-  assert.equal(byKey.get(`codex-${titleId}`)[3], longMessage.slice(0, 100));
+  assert.equal(byKey.get(`codex-${titleId}`)[3], 'a'.repeat(99) + '\u{1F600}');
   const durationRow = byKey.get(`codex-${durationId}`);
   assert.equal(durationRow[5], '2');
   assert.equal(durationRow[6], '3.0');

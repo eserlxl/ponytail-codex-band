@@ -38,7 +38,8 @@ function eventTitle(p) {
       .filter(part => part?.type === 'text' && typeof part.text === 'string')
       .map(part => part.text)
       .join(' ');
-  return raw ? raw.trim().replace(/\s+/g, ' ').slice(0, 100) : '';
+  // Cut by code points so an emoji at the limit is never split into a lone surrogate.
+  return raw ? Array.from(raw.trim().replace(/\s+/g, ' ')).slice(0, 100).join('') : '';
 }
 
 async function readSession(file) {
