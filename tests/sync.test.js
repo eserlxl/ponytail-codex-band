@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { CSV_HEADER, parseCsvLocal } = require('../hooks/board');
+const { CSV_HEADER, parseCsvLocal, withLedgerLock } = require('../hooks/board');
 const script = path.resolve(__dirname, '../hooks/sync-band.js');
 
 test('Stop and history import share idempotent session rows and preserve foreign usage', t => {
@@ -45,4 +45,21 @@ test('Stop and history import share idempotent session rows and preserve foreign
   assert.deepEqual(parent.slice(7,9), ['100','20']);
   assert.deepEqual(subagent.slice(7,9), ['41','9']);
   assert.match(fs.readFileSync(result.boardFile,'utf8'), /older, task/);
+});
+
+test('the ledger lock sweep removes stale writeAtomic temp files and preserves ledgers', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ledger = path.join(dir, 'foo.tmp.1.csv');
+  const orphan = path.join(dir, 'x.csv.tmp.1.2.3');
+  const staleTime = new Date(Date.now() - 60000);
+  for (const file of [ledger, orphan]) {
+    fs.writeFileSync(file, CSV_HEADER + '\n');
+    fs.utimesSync(file, staleTime, staleTime);
+  }
+
+  withLedgerLock(dir, () => {});
+
+  assert.equal(fs.existsSync(ledger), true);
+  assert.equal(fs.existsSync(orphan), false);
 });
