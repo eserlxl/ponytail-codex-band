@@ -1,31 +1,31 @@
 # ponytail-codex-band
 
-Codex oturumlarında kullanılan tokenları Ponytail Band panosunda proje bazında gösteren yerel eklenti. Node.js 22.13 veya üstü gerekir.
+A local plugin that shows the tokens used in Codex sessions on the Ponytail Band board, per project. Requires Node.js 22.13 or later.
 
-## Kurulum
+## Installation
 
-Proje dizininde çalıştırın.
+Run in the project directory.
 
 ```sh
 codex plugin marketplace add "$PWD"
 codex plugin add ponytail-codex-band@ponytail-codex-band
 ```
 
-Yeni bir Codex oturumu açın ve `/hooks` ekranında Stop hook’unu inceleyip etkinleştirin. Hook, her tur sonunda oturum satırını günceller. [Codex hook belgeleri](https://developers.openai.com/codex/hooks)
+Open a new Codex session, then review and enable the Stop hook on the `/hooks` screen. The hook updates the session row at the end of every turn. [Codex hook documentation](https://developers.openai.com/codex/hooks)
 
-## Geçmiş oturumlar
+## Past sessions
 
-Codex içinde `$ponytail-codex-import` becerisini çağırın veya proje dizininde çalıştırın.
+Invoke the `$ponytail-codex-import` skill inside Codex, or run in the project directory:
 
 ```sh
 node --no-warnings hooks/sync-band.js --import
 ```
 
-Komut `$CODEX_HOME/sessions` ve `$CODEX_HOME/archived_sessions` içindeki rollout kayıtlarını tarar. Varsayılan Codex dizini `~/.codex`, pano ise `~/.config/ponytail/band/board.html` yolundadır. Hedefi `PONYTAIL_BAND_DIR` ile değiştirebilirsiniz. Eklenti, kurulu Ponytail pano şablonunu kullanır. Başka bir kurulum için `PONYTAIL_PLUGIN_DIR` verilebilir. Şablon bulunamazsa bağımsız HTML üretir.
+The command scans the rollout records in `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`. The default Codex directory is `~/.codex`, and the board lives at `~/.config/ponytail/band/board.html`. You can change the target with `PONYTAIL_BAND_DIR`. The plugin uses the installed Ponytail board template; for a different installation, set `PONYTAIL_PLUGIN_DIR`. If no template is found, it generates standalone HTML.
 
-Her oturum tam kimliğiyle bir kez yazılır. Alt ajanlar ayrı satırlarda görünür. Toplam ve çıktı tokenları Codex’in birikimli sayaçlarından gelir. Önbellek ve akıl yürütme tokenları toplama ikinci kez eklenmez. Eski kayıtlarda son geçerli kullanım özeti okunur. Kendi kullanımını ayıracak sayaç taşımayan çatallanmış oturumlar atlanır. Model sütunu son görülen modeli, süre alanı kayıtta tamamlanmış turların ölçülen süresini gösterir. Kullanım verisi dolar maliyeti, Ponytail seviyesi veya test sonucu vermediği için bu alanlar boş kalır.
+Each session is written once, under its full ID. Subagents appear on separate rows. Total and output tokens come from Codex's cumulative counters. Cache and reasoning tokens are not added to the total a second time. For older records, the last valid usage summary is read. Forked sessions that carry no counter separating their own usage are skipped. The model column shows the last model seen, and the duration field shows the measured time of the turns completed in the record. Because usage data gives no dollar cost, Ponytail level or test result, those fields stay empty.
 
-CSV ve HTML yereldir. Kayıtta varsa ilk kullanıcı mesajının en fazla 100 karakteri görev başlığı olarak panoya yazılır. Mevcut Claude ve Antigravity kayıtları korunur.
+The CSV and HTML stay local. If the record has one, up to the first 100 characters of the first user message are written to the board as the task title. Existing Claude and Antigravity records are kept.
 
 ## Test
 
@@ -33,4 +33,4 @@ CSV ve HTML yereldir. Kayıtta varsa ilk kullanıcı mesajının en fazla 100 ka
 npm test
 ```
 
-Pano ve CSV yardımcıları GPL-3.0-or-later lisanslı ponytail-agy-band projesinden uyarlanmıştır. Lisans metni LICENSE dosyasındadır.
+The board and CSV helpers are adapted from the GPL-3.0-or-later licensed ponytail-agy-band project. The license text is in the LICENSE file.
