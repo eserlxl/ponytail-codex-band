@@ -4,7 +4,7 @@ Where the plugin reads and writes, and how it turns Codex rollout records into b
 
 ## Paths and environment
 
-The command scans the rollout records in `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`. The default Codex directory is `~/.codex`, and the board lives at `~/.config/ponytail/band/board.html`. You can change the target with `PONYTAIL_BAND_DIR`. The plugin uses the installed Ponytail board template; for a different installation, set `PONYTAIL_PLUGIN_DIR`. If no template is found, it generates standalone HTML.
+The command scans the rollout records in `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`. The default Codex directory is `~/.codex`, and the board lives at `~/.config/ponytail/band/board.html` (`$XDG_CONFIG_HOME/ponytail/band` when `XDG_CONFIG_HOME` is set). You can change the target with `PONYTAIL_BAND_DIR`. Writers share a lock file in that directory; `PONYTAIL_LOCK_TIMEOUT_MS` sets how long to wait for it, in milliseconds (default 5000). The plugin uses the installed Ponytail board template; for a different installation, set `PONYTAIL_PLUGIN_DIR`. If no template is found, it generates standalone HTML.
 
 ## How tokens are counted
 
