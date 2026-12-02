@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { CSV_HEADER, parseCsvLocal, withLedgerLock } = require('../hooks/board');
+const { CSV_HEADER, parseCsvLocal, withLedgerLock, writeAtomic } = require('../hooks/board');
 const script = path.resolve(__dirname, '../hooks/sync-band.js');
 
 test('Stop and history import share idempotent session rows and preserve foreign usage', t => {
@@ -296,4 +296,17 @@ test('history import reads titles from item_completed UserMessage and preserves 
   assert.equal(byKey.get(`codex-${simpleId}`)[nameCol], 'Fix the parser');
   assert.equal(byKey.get(`codex-${multiId}`)[nameCol], ('Fix the parser ' + 'x'.repeat(110)).slice(0, 100));
   assert.equal(byKey.get(`codex-${forkId}`)[nameCol], `Codex · ${forkId.slice(-8)}`);
+});
+
+test('writeAtomic keeps the permissions of the file it replaces', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ledger = path.join(dir, 'demo.csv');
+  fs.writeFileSync(ledger, CSV_HEADER + '\n');
+  fs.chmodSync(ledger, 0o600);
+
+  writeAtomic(ledger, CSV_HEADER + '\nrow\n');
+
+  assert.equal(fs.statSync(ledger).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(ledger, 'utf8'), CSV_HEADER + '\nrow\n');
 });

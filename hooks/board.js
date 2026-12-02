@@ -56,8 +56,14 @@ function sweepStaleTempFiles(dir, staleMs = LOCK_STALE_MS) {
 function writeAtomic(filePath, content) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}.${++atomicSeq}`;
+  // Keep an existing file's permissions (a 0600 ledger stays private) instead of the umask default.
+  let mode;
   try {
-    fs.writeFileSync(tmp, content, 'utf8');
+    mode = fs.statSync(filePath).mode & 0o777;
+  } catch {}
+  try {
+    fs.writeFileSync(tmp, content, mode === undefined ? 'utf8' : { encoding: 'utf8', mode });
+    if (mode !== undefined) fs.chmodSync(tmp, mode);
     fs.renameSync(tmp, filePath);
   } catch (err) {
     try {
