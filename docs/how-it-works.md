@@ -6,7 +6,7 @@ Where the plugin reads and writes, and how it turns Codex rollout records into b
 
 The command scans the rollout records in `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`. The default Codex directory is `~/.codex`, and the board lives at `~/.config/ponytail/band/board.html` (`$XDG_CONFIG_HOME/ponytail/band` when `XDG_CONFIG_HOME` is set). You can change the target with `PONYTAIL_BAND_DIR`. Writers share a lock file in that directory. `PONYTAIL_LOCK_TIMEOUT_MS` sets how long to wait for it, in milliseconds (default 5000).
 
-`PONYTAIL_PLUGIN_DIR` takes precedence when set. Otherwise, the plugin searches `$CODEX_HOME/plugins/cache/ponytail/ponytail` first, then `~/.claude/plugins/cache/ponytail/ponytail`. In each cache, it uses the first version containing `hooks/band/board.ts`, checking versions from newest to oldest in numeric order. If no template is found, it generates standalone HTML.
+`PONYTAIL_PLUGIN_DIR` takes precedence when set. Otherwise, the plugin searches `$CODEX_HOME/plugins/cache/ponytail/ponytail` first, then `~/.claude/plugins/cache/ponytail/ponytail`. In each cache, it uses the first version containing `hooks/band/board.ts`, checking versions from newest to oldest in numeric order. If no template is found, an existing `board.html` keeps its page and only its data block is refreshed; standalone HTML is written only when there is no such board.
 
 ## How tokens are counted
 
@@ -14,4 +14,4 @@ Each session is written once, under its full ID. Subagents appear on separate ro
 
 ## What is written
 
-The CSV and HTML stay local. If the record has one, up to the first 100 characters of the first user message are written to the board as the task title. Existing Claude and Antigravity records are kept.
+The CSV and HTML stay local. If the record has one, up to the first 100 characters of the first user message are written to the board as the task title; forked sessions use `Codex · <last 8 characters of the ID>` instead. Existing Claude and Antigravity records are kept.
