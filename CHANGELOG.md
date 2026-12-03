@@ -6,7 +6,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ### Added
 - Release helper `scripts/bump-version.sh` (`major|minor|patch|X.Y.Z`, `-m`/`--message`, `--dry-run`, `--gate`) bumps `.codex-plugin/plugin.json`, `package.json` and this changelog in lockstep, adapted from ponytail-agy-band.
-- The Ponytail board template is also found in the Claude Code plugin cache; versions without `hooks/band/board.ts` are skipped.
+- The Ponytail board template is also found in the Claude Code plugin cache; versions without `hooks/band/board.ts` or `hooks/band/logo.ts` are skipped.
 
 ### Fixed
 - A ledger lock whose writer is still running is no longer removed after 15 seconds; it is kept for up to 5 minutes, as ponytail-agy-band does with the same shared lock.

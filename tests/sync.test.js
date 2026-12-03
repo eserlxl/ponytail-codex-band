@@ -185,6 +185,8 @@ export function boardHtml(tasks: string[], now: number) { return '<h1>' + logo +
   writeBoard(path.join(claudeCache, '1.9.0'), 'Older Claude board');
   writeBoard(path.join(claudeCache, '1.10.0'), 'Claude board');
   fs.mkdirSync(path.join(claudeCache, '1.11.0'), { recursive: true });
+  writeBoard(path.join(claudeCache, '1.12.0'), 'Partial board');
+  fs.rmSync(path.join(claudeCache, '1.12.0', 'hooks', 'band', 'logo.ts'));
   fs.mkdirSync(path.dirname(codexCache), { recursive: true });
   fs.writeFileSync(codexCache, '');
   checkBoard('Claude board');

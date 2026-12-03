@@ -19,7 +19,8 @@ function installedPonytail() {
     try { versions = fs.readdirSync(cache); } catch { continue; }
     for (const version of versions.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))) {
       const dir = path.join(cache, version);
-      if (fs.existsSync(path.join(dir, 'hooks/band/board.ts'))) return dir;
+      // The board loader needs logo.ts too; a partial install would fall back to the standalone board.
+      if (['board.ts', 'logo.ts'].every(f => fs.existsSync(path.join(dir, 'hooks/band', f)))) return dir;
     }
   }
 }
