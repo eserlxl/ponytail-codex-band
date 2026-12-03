@@ -55,7 +55,11 @@ function sweepStaleTempFiles(dir, staleMs = LOCK_STALE_MS) {
   return removed;
 }
 
-function writeAtomic(filePath, content) {
+/**
+ * Write filePath through a temp file and rename. With `expected`, the rename happens only while the file
+ * still holds that text (a writer outside the ledger lock may have changed it); returns false otherwise.
+ */
+function writeAtomic(filePath, content, expected) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}.${++atomicSeq}`;
   // Keep an existing file's permissions (a 0600 ledger stays private) instead of the umask default.
@@ -66,6 +70,16 @@ function writeAtomic(filePath, content) {
   try {
     fs.writeFileSync(tmp, content, mode === undefined ? 'utf8' : { encoding: 'utf8', mode });
     if (mode !== undefined) fs.chmodSync(tmp, mode);
+    if (expected !== undefined) {
+      let current = '';
+      try {
+        current = fs.readFileSync(filePath, 'utf8');
+      } catch {}
+      if (current !== expected) {
+        fs.rmSync(tmp, { force: true });
+        return false;
+      }
+    }
     fs.renameSync(tmp, filePath);
   } catch (err) {
     try {
@@ -73,6 +87,7 @@ function writeAtomic(filePath, content) {
     } catch {}
     throw err;
   }
+  return true;
 }
 
 function isLockHolderAlive(token) {

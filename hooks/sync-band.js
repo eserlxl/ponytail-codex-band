@@ -95,16 +95,21 @@ function sync(rows) {
   return withLedgerLock(dir, () => {
     for (const [filename, updates] of groups) {
       const file = path.join(dir, filename);
-      const contents = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-      const [header, ...prior] = parseCsvLocal(contents);
-      if (header && header.join(',') !== CSV_HEADER) throw new Error('Unknown ledger schema in ' + file);
-      const merged = prior.map(row => {
-        const next = updates.get(row[0]);
-        updates.delete(row[0]);
-        return next && next[7] >= Number(row[7]) ? next : row;
-      });
-      const csv = [CSV_HEADER, ...merged.concat([...updates.values()]).map(row => row.map(csvField).join(','))].join('\n') + '\n';
-      if (csv !== contents) writeAtomic(file, csv);
+      // Claude's Ponytail writes the same files without this lock: merge again if one changed meanwhile.
+      for (let attempt = 1; ; attempt++) {
+        const contents = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+        const [header, ...prior] = parseCsvLocal(contents);
+        if (header && header.join(',') !== CSV_HEADER) throw new Error('Unknown ledger schema in ' + file);
+        const pending = new Map(updates);
+        const merged = prior.map(row => {
+          const next = pending.get(row[0]);
+          pending.delete(row[0]);
+          return next && next[7] >= Number(row[7]) ? next : row;
+        });
+        const csv = [CSV_HEADER, ...merged.concat([...pending.values()]).map(row => row.map(csvField).join(','))].join('\n') + '\n';
+        if (csv === contents || writeAtomic(file, csv, contents)) break;
+        if (attempt === 5) throw new Error('Ledger kept changing during the write: ' + file);
+      }
     }
     return rebuildBoardHtml(dir, installedPonytail());
   });
