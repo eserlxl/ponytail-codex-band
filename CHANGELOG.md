@@ -4,6 +4,9 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `bump-version.sh --tag` commits the bumped files as `Release X.Y.Z` and creates the annotated tag `vX.Y.Z`, signed when the repository signs commits; it refuses a tag that already exists and never pushes.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added
