@@ -192,18 +192,19 @@ test('history import keeps rows another writer adds while the ledger is merged',
   const ledger = path.join(dir, 'demo.csv');
   const claudeRow = key => CSV_HEADER.split(',').map((_, i) => (i === 0 ? key : i === 2 ? 'demo' : '')).join(',');
   // Claude's Ponytail writes without the ledger lock. 'append' adds its row after our temp file is written;
-  // 'torn' makes our first read see the empty file of its non-atomic rewrite.
+  // 'torn' makes our first read see the empty file of its non-atomic rewrite; 'endless' appends after every
+  // temp-file write, so the ledger never settles.
   const shim = path.join(dir, 'other-writer.cjs');
   fs.writeFileSync(shim, `
 const fs = require('node:fs');
 const ledger = ${JSON.stringify(ledger)};
 const { writeFileSync, readFileSync } = fs;
 let done = false;
-if (process.env.OTHER_WRITER === 'append') {
+if (process.env.OTHER_WRITER !== 'torn') {
   fs.writeFileSync = function (file, ...rest) {
     const result = writeFileSync.call(this, file, ...rest);
     if (!done && String(file).startsWith(ledger + '.tmp.')) {
-      done = true;
+      done = process.env.OTHER_WRITER === 'append';
       fs.appendFileSync(ledger, ${JSON.stringify(claudeRow('claude-late'))} + '\\n');
     }
     return result;
@@ -231,6 +232,20 @@ if (process.env.OTHER_WRITER === 'append') {
     const expected = mode === 'append' ? ['claude-early', 'claude-late', `codex-${id}`] : ['claude-early', `codex-${id}`];
     assert.deepEqual(keys, expected, mode);
   }
+
+  fs.writeFileSync(ledger, [CSV_HEADER, claudeRow('claude-early')].join('\n') + '\n');
+  const endless = spawnSync(process.execPath, ['--no-warnings', script, '--import'], {
+    env: {
+      ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent'),
+      OTHER_WRITER: 'endless', NODE_OPTIONS: `--require ${shim}`,
+    },
+    timeout: 5000,
+    encoding: 'utf8',
+  });
+  assert.equal(endless.status, 1, endless.stderr);
+  assert.equal(endless.stderr.trim(), `Ledger kept changing during the write: ${ledger}`);
+  const endlessKeys = parseCsvLocal(fs.readFileSync(ledger, 'utf8')).slice(1).map(row => row[0]);
+  assert.deepEqual(endlessKeys, ['claude-early', ...Array(5).fill('claude-late')]);
 });
 
 test('history import finds the newest Ponytail board in cache order and honors the override', t => {
