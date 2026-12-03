@@ -147,6 +147,38 @@ test('history import skips unreadable rollout entries and imports valid sessions
   assert.equal(rows[1][0], 'codex-' + id);
 });
 
+test('history import keeps one row per session, with the highest count of an active and archived copy', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
+  // The newer count sits in the active copy for one session and in the archived copy for the other,
+  // so neither directory order wins by accident.
+  const copies = [
+    ['00000000-0000-0000-0000-0000000000d1', 200, 100],
+    ['00000000-0000-0000-0000-0000000000d2', 100, 300],
+  ];
+  for (const [id, active, archived] of copies) {
+    for (const [sub, total] of [['sessions', active], ['archived_sessions', archived]]) {
+      const records = [
+        { type: 'session_meta', payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } },
+        { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: total, output_tokens: 10 } } } },
+      ];
+      fs.mkdirSync(path.join(dir, sub), { recursive: true });
+      fs.writeFileSync(path.join(dir, sub, `rollout-${id}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+    }
+  }
+
+  const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(JSON.parse(res.stdout).sessions, 2);
+  const rows = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8')).slice(1);
+  assert.deepEqual(rows.map(row => [row[0], row[7]]).sort(), [
+    ['codex-00000000-0000-0000-0000-0000000000d1', '200'],
+    ['codex-00000000-0000-0000-0000-0000000000d2', '300'],
+  ]);
+});
+
 test('history import finds the newest Ponytail board in cache order and honors the override', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

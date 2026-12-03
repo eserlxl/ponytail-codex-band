@@ -7,6 +7,9 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 ### Added
 - `bump-version.sh --tag` commits the bumped files as `Release X.Y.Z` and creates the annotated tag `vX.Y.Z`, signed when the repository signs commits; it refuses a tag that already exists and never pushes.
 
+### Fixed
+- A session present in both `sessions` and `archived_sessions` is imported once, with the higher token total; before, the first import could write the older archived count and report the session twice.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added

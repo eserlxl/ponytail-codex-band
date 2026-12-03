@@ -112,7 +112,8 @@ function sync(rows) {
 
 async function main(args) {
   if (args.length === 1 && args[0] === '--import') {
-    const rows = [];
+    // One session can sit in both directories; keep the copy with the highest cumulative token count.
+    const rows = new Map();
     for (const dir of ['sessions', 'archived_sessions']) {
       const cwd = path.join(codexHome, dir);
       if (!fs.existsSync(cwd)) continue;
@@ -125,10 +126,10 @@ async function main(args) {
           console.error(`skip ${full}: ${error.message}`);
           continue;
         }
-        if (row) rows.push(row);
+        if (row && !(rows.get(row[0])?.[7] >= row[7])) rows.set(row[0], row);
       }
     }
-    console.log(JSON.stringify({ sessions: rows.length, ...sync(rows) }));
+    console.log(JSON.stringify({ sessions: rows.size, ...sync([...rows.values()]) }));
   } else if (!args.length) {
     let input = '';
     process.stdin.setEncoding('utf8');
