@@ -18,6 +18,8 @@ let atomicSeq = 0;
 const SLEEP_VIEW = new Int32Array(new SharedArrayBuffer(4));
 const activeLedgerLocks = new Map();
 const LOCK_STALE_MS = 15000;
+// A lock whose holder is still running is kept this long; ponytail-agy-band uses the same limit.
+const LOCK_MAX_HOLD_MS = 5 * 60 * 1000;
 const TMP_ORPHAN_RE = /\.tmp\.\d+\.\d+\.\d+$/;
 
 function defaultLockTimeoutMs() {
@@ -73,6 +75,18 @@ function writeAtomic(filePath, content) {
   }
 }
 
+function isLockHolderAlive(token) {
+  const m = /^(\d+):/.exec(token);
+  const pid = m ? Number(m[1]) : 0;
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
 /** Serialize read-modify-write ledger mutations across concurrent hook/import processes. */
 function withLedgerLock(ledgerDir, fn, timeoutOrOpts, staleMsArg) {
   const key = path.resolve(ledgerDir);
@@ -91,6 +105,8 @@ function withLedgerLock(ledgerDir, fn, timeoutOrOpts, staleMsArg) {
     : { timeoutMs: timeoutOrOpts, staleMs: staleMsArg };
   const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : defaultLockTimeoutMs();
   const staleMs = Number.isFinite(opts.staleMs) && opts.staleMs > 0 ? opts.staleMs : LOCK_STALE_MS;
+  const maxHoldMs = Math.max(LOCK_MAX_HOLD_MS, staleMs);
+  const isReapable = (ageMs, token) => ageMs > staleMs && (ageMs > maxHoldMs || !isLockHolderAlive(token));
 
   fs.mkdirSync(ledgerDir, { recursive: true });
   // Share the lock with ponytail-agy-band, which writes the same ledgers.
@@ -121,8 +137,8 @@ function withLedgerLock(ledgerDir, fn, timeoutOrOpts, staleMsArg) {
       let reaped = false;
       try {
         const st = fs.statSync(lockPath);
-        if (Date.now() - st.mtimeMs > staleMs) {
-          const staleToken = readLockToken(lockPath);
+        const staleToken = readLockToken(lockPath);
+        if (isReapable(Date.now() - st.mtimeMs, staleToken)) {
           let reapAcquired = false;
           try {
             try {
@@ -133,7 +149,7 @@ function withLedgerLock(ledgerDir, fn, timeoutOrOpts, staleMsArg) {
             fs.closeSync(rfd);
             reapAcquired = true;
             const st2 = fs.statSync(lockPath);
-            if (Date.now() - st2.mtimeMs > staleMs && readLockToken(lockPath) === staleToken) {
+            if (readLockToken(lockPath) === staleToken && isReapable(Date.now() - st2.mtimeMs, staleToken)) {
               fs.rmSync(lockPath, { force: true });
               reaped = true;
             }

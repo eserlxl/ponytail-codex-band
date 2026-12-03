@@ -93,6 +93,32 @@ test('the ledger lock sweep removes stale writeAtomic temp files and preserves l
   assert.equal(fs.existsSync(orphan), false);
 });
 
+test('withLedgerLock does not reap a lock held by a live process', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const lockPath = path.join(dir, '.agy-band.lock');
+  const writeLock = (pid, ageMs) => {
+    fs.writeFileSync(lockPath, `${pid}:${Date.now()}:1\n`);
+    const when = new Date(Date.now() - ageMs);
+    fs.utimesSync(lockPath, when, when);
+  };
+  let entered = 0;
+  const enter = () => withLedgerLock(dir, () => { entered++; }, { timeoutMs: 200 });
+
+  writeLock(process.pid, 60000);
+  assert.throws(enter, /Timed out waiting for ledger lock/);
+  assert.equal(entered, 0);
+
+  writeLock(process.pid, 6 * 60 * 1000);
+  enter();
+  assert.equal(entered, 1);
+
+  const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
+  writeLock(deadPid, 60000);
+  enter();
+  assert.equal(entered, 2);
+});
+
 test('history import skips unreadable rollout entries and imports valid sessions', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
