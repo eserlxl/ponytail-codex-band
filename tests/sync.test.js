@@ -337,4 +337,14 @@ test('writeAtomic keeps the permissions of the file it replaces', t => {
 
   assert.equal(fs.statSync(ledger).mode & 0o777, 0o600);
   assert.equal(fs.readFileSync(ledger, 'utf8'), CSV_HEADER + '\nrow\n');
+
+  // Under umask 077 creating the temp file alone would give 0600; only the chmod keeps 0640.
+  const oldUmask = process.umask(0o077);
+  try {
+    fs.chmodSync(ledger, 0o640);
+    writeAtomic(ledger, CSV_HEADER + '\nrow2\n');
+    assert.equal(fs.statSync(ledger).mode & 0o777, 0o640);
+  } finally {
+    process.umask(oldUmask);
+  }
 });
