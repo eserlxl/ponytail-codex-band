@@ -9,6 +9,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - The Ponytail board template is also found in the Claude Code plugin cache; versions without `hooks/band/board.ts` or `hooks/band/logo.ts` are skipped.
 
 ### Fixed
+- `bump-version.sh -m` refuses an option such as `--dry-run` or `--gate` as the note; before, it took the option as the note and ignored it (a real bump for `--dry-run`, no tests for `--gate`).
 - A ledger lock whose writer is still running is no longer removed after 15 seconds; it is kept for up to 5 minutes, as ponytail-agy-band does with the same shared lock.
 - Rewriting a ledger keeps its file permissions; a 0600 ledger no longer becomes 0644.
 - Task titles come from the `item_completed` / `UserMessage` records current Codex rollouts write; before, every session got the generated `Codex · <id>` title.

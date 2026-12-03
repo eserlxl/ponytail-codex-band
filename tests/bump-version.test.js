@@ -11,7 +11,7 @@ const { spawnSync } = require('node:child_process');
 
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
 
-test('manifest versions stay in lockstep and scripts/bump-version.sh handles bumps, dry-run, guards, and --gate', () => {
+test('manifest versions stay in lockstep and scripts/bump-version.sh handles bumps, dry-run, guards, --gate, and rollback', () => {
   const BUMP_SCRIPT = path.join(PLUGIN_ROOT, 'scripts', 'bump-version.sh');
   const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 
@@ -97,6 +97,8 @@ test('manifest versions stay in lockstep and scripts/bump-version.sh handles bum
       { args: ['--unknown'], setup: {} },
       { args: ['patch', '-m'], setup: {} },
       { args: ['patch', '-m', ''], setup: {} },
+      { args: ['patch', '-m', '--dry-run'], setup: {}, error: 'option -m requires a note, got option --dry-run' },
+      { args: ['patch', '-m', '--gate'], setup: {}, error: 'option -m requires a note, got option --gate' },
       { args: ['patch', 'minor'], setup: {} },
       { args: ['1.2'], setup: {} },
       { args: ['0.1.0'], setup: {} },
@@ -122,6 +124,7 @@ test('manifest versions stay in lockstep and scripts/bump-version.sh handles bum
       assert.equal(after.pluginRaw, before.pluginRaw);
       assert.equal(after.pkgRaw, before.pkgRaw);
       assert.equal(Buffer.compare(after.changelogRaw, before.changelogRaw), 0);
+      if (tc.error) assert.equal(res.stderr.split('\n')[0], tc.error);
     }
 
     const semverFx = makeFixture();
@@ -228,6 +231,37 @@ test('manifest versions stay in lockstep and scripts/bump-version.sh handles bum
     assert.equal(passGateRes.status, 0, passGateRes.stderr);
     assert.equal(JSON.parse(passGateFx.readState().pluginRaw).version, '0.1.1');
     assert.equal(JSON.parse(passGateFx.readState().pkgRaw).version, '0.1.1');
+
+    // 6. A failed changelog rename rolls back both manifest writes.
+    const rollbackFx = makeFixture();
+    const files = [path.join('.codex-plugin', 'plugin.json'), 'package.json', 'CHANGELOG.md'];
+    const originalFiles = new Map(files.map(file => [file, fs.readFileSync(path.join(rollbackFx.dir, file))]));
+    const shimName = 'fail-changelog-rename.cjs';
+    fs.writeFileSync(path.join(rollbackFx.dir, shimName), `
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const renameSync = fs.renameSync;
+fs.renameSync = (source, destination) => {
+  if (destination.endsWith('CHANGELOG.md')) {
+    for (const file of [path.join('.codex-plugin', 'plugin.json'), 'package.json']) {
+      const manifestPath = path.join(path.dirname(destination), file);
+      assert.equal(JSON.parse(fs.readFileSync(manifestPath, 'utf8')).version, '0.1.1', file);
+    }
+    throw new Error('injected CHANGELOG.md rename failure');
+  }
+  return renameSync(source, destination);
+};
+`, 'utf8');
+
+    const rollbackRes = rollbackFx.run(['patch'], { NODE_OPTIONS: `--require ./${shimName}` });
+    assert.equal(rollbackRes.status, 1, rollbackRes.stderr);
+    assert.match(rollbackRes.stderr, /injected CHANGELOG\.md rename failure/);
+    assert.match(rollbackRes.stderr, /restored all modified files/);
+    for (const [file, original] of originalFiles) {
+      assert.deepEqual(fs.readFileSync(path.join(rollbackFx.dir, file)), original, `${file} bytes changed`);
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
