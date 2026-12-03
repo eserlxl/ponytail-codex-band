@@ -1,6 +1,6 @@
 {
   "name": "ponytail-codex-band",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Track local Codex token usage in Ponytail Band.",
   "license": "GPL-3.0-or-later",
   "skills": "./skills/",

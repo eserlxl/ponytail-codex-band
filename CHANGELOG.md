@@ -4,6 +4,8 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
 ### Added
 - Release helper `scripts/bump-version.sh` (`major|minor|patch|X.Y.Z`, `-m`/`--message`, `--dry-run`, `--gate`) bumps `.codex-plugin/plugin.json`, `package.json` and this changelog in lockstep, adapted from ponytail-agy-band.
 - The Ponytail board template is also found in the Claude Code plugin cache; versions without `hooks/band/board.ts` or `hooks/band/logo.ts` are skipped.
