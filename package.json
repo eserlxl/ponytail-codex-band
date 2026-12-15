@@ -4,7 +4,8 @@
   "private": true,
   "license": "GPL-3.0-or-later",
   "scripts": {
-    "test": "node --test 'tests/**/*.test.js'"
+    "test": "node --test 'tests/**/*.test.js'",
+    "compat": "node --no-warnings scripts/compat.js"
   },
   "engines": {
     "node": ">=22.13.0"

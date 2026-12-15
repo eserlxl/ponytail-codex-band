@@ -426,7 +426,9 @@ function rebuildBoardHtml(ledgerDir, ponytailDir) {
       const html = board.boardHtml(tasks, Date.now(), metadata);
       writeAtomic(boardFile, html);
       return { boardFile, totalTasks: tasks.length, renderer: 'ponytail' };
-    } catch {
+    } catch (error) {
+      // Say why Ponytail's template was not used; a silent fallback hid two Ponytail 5.4.0 breaks.
+      const templateError = ponytailDir ? error.message : 'no Ponytail install found';
       const tasks = csvFiles.flatMap(f => tasksFromLocal(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
       const payload = serializeBoardPayload(tasks, Date.now());
       if (fs.existsSync(boardFile)) {
@@ -434,13 +436,13 @@ function rebuildBoardHtml(ledgerDir, ponytailDir) {
         if (BOARD_DATA_RE.test(current) && !current.includes('id="board-summary"')) {
           const updated = current.replace(BOARD_DATA_RE, (_, open, close) => `${open}${payload}${close}`);
           writeAtomic(boardFile, updated);
-          return { boardFile, totalTasks: tasks.length, renderer: 'fallback' };
+          return { boardFile, totalTasks: tasks.length, renderer: 'fallback', templateError };
         }
       }
       writeAtomic(boardFile, renderStandaloneBoardHtml(payload));
-      return { boardFile, totalTasks: tasks.length, renderer: 'standalone' };
+      return { boardFile, totalTasks: tasks.length, renderer: 'standalone', templateError };
     }
   });
 }
 
-module.exports = { CSV_HEADER, defaultLedgerDir, formatStamp, parseCsvLocal, csvField, rebuildBoardHtml, withLedgerLock, writeAtomic };
+module.exports = { CSV_HEADER, defaultLedgerDir, formatStamp, parseCsvLocal, csvField, loadPonytailBoardModule, rebuildBoardHtml, withLedgerLock, writeAtomic };

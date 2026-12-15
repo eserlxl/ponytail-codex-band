@@ -4,6 +4,13 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `npm run compat` checks the plugin against every installed Ponytail: the board template loads, the ledger header and rows work with Ponytail's own writer and board, and the shared lock keeps all rows when both write at once. See docs/ponytail-compatibility.md.
+- `--import` prints `templateError` when the board falls back from Ponytail's template, so a broken template no longer goes unnoticed.
+
+### Fixed
+- A session without turn records is written with 0 turns and 0.0 minutes instead of empty fields, which Ponytail 5.4.0's board drops.
+
 ### Changed
 - The board uses the newest complete Ponytail install from the Claude Code and Codex caches (by its `package.json` version), and Claude Code's copy on equal versions. Before, a Codex copy was used even when it was older, so the shared board switched layouts between Claude Code and Codex syncs.
 

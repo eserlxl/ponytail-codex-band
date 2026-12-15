@@ -11,8 +11,8 @@ const { CSV_HEADER, defaultLedgerDir, formatStamp, parseCsvLocal, csvField,
 const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const uuid = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
-function installedPonytail() {
-  if (process.env.PONYTAIL_PLUGIN_DIR) return process.env.PONYTAIL_PLUGIN_DIR;
+/** Every complete Ponytail install in the Claude Code and Codex caches, newest first. */
+function ponytailInstalls() {
   // Use the newest complete install from either cache. Claude Code renders the same board.html with its own
   // copy, so on equal versions its copy wins and the board layout does not flip with the last writer.
   const found = [];
@@ -30,7 +30,11 @@ function installedPonytail() {
     }
   }
   // shortcut: a numeric compare ranks 1.0.0-rc.1 above 1.0.0; Ponytail publishes no pre-releases, use SemVer precedence if it starts.
-  return found.sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }))[0]?.dir;
+  return found.sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }));
+}
+
+function installedPonytail() {
+  return process.env.PONYTAIL_PLUGIN_DIR || ponytailInstalls()[0]?.dir;
 }
 
 function validUsage(value) {
@@ -88,7 +92,8 @@ async function readSession(file) {
   const counted = modern ? turns : legacyTurns;
   const ms = [...counted].filter(t => durations.has(t)).map(t => durations.get(t));
   return [`codex-${id}`, formatStamp(started), project, (!fork && title) || `Codex · ${id.slice(-8)}`,
-    '', counted.size || '', ms.length ? (ms.reduce((a,b) => a+b, 0) / 60000).toFixed(1) : '',
+    // Ponytail 5.4.0's board drops a row whose turns or agent_minutes is empty, so none is ever left empty.
+    '', counted.size, (ms.reduce((a, b) => a + b, 0) / 60000).toFixed(1),
     usage.total_tokens, usage.output_tokens, '', '', '', '', '', '', model ? 'Codex · ' + model.replaceAll('-', ' ') : 'Codex'];
 }
 
@@ -160,6 +165,8 @@ async function main(args) {
     console.log('node hooks/sync-band.js --import   Import local Codex history into Ponytail Band');
   } else throw new Error('Expected --import, --help or a Stop hook on stdin');
 }
+
+module.exports = { ponytailInstalls, sync };
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => {
   console.error(error.message);

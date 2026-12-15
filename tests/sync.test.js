@@ -63,15 +63,19 @@ test('history import regenerates standalone boards and refreshes preserved Ponyt
     const output = execFileSync(process.execPath, ['--no-warnings', script, '--import'], {
       env: { ...env, PONYTAIL_BAND_DIR: bandDir }, timeout: 5000, encoding: 'utf8',
     });
-    return { renderer: JSON.parse(output).renderer, html: fs.readFileSync(boardFile, 'utf8') };
+    const { renderer, templateError } = JSON.parse(output);
+    return { renderer, templateError, html: fs.readFileSync(boardFile, 'utf8') };
   }
 
   const standalone = importBoard('standalone', `<html><head><title>Old</title></head><body><span id="board-summary"></span>${dataBlock}</body></html>`);
   assert.equal(standalone.renderer, 'standalone');
+  // The fallback says why the template was not used.
+  assert.match(standalone.templateError, /Ponytail board sources missing under .*absent/);
   assert.match(standalone.html, /<title>Ponytail Board<\/title>/);
 
   const ponytail = importBoard('ponytail', `<html><body>KEEP-ME${dataBlock}</body></html>`);
   assert.equal(ponytail.renderer, 'fallback');
+  assert.match(ponytail.templateError, /Ponytail board sources missing/);
   assert.match(ponytail.html, /KEEP-ME/);
   assert.match(ponytail.html, /id="board-data">\{"now":\d+,"tasks":\[\]\}<\/script>/);
 });
@@ -449,6 +453,8 @@ test('history import skips legacy forks, truncates user titles to 100 chars, and
   const byKey = new Map(rows.map(row => [row[0], row]));
   assert.equal(byKey.has(`codex-${forkId}`), false);
   assert.equal(byKey.get(`codex-${titleId}`)[3], 'a'.repeat(99) + '\u{1F600}');
+  // A session without turn records still gets numbers: Ponytail 5.4.0's board drops empty ones.
+  assert.deepEqual(byKey.get(`codex-${titleId}`).slice(5, 7), ['0', '0.0']);
   const durationRow = byKey.get(`codex-${durationId}`);
   assert.equal(durationRow[5], '2');
   assert.equal(durationRow[6], '3.0');
