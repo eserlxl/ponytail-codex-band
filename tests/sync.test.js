@@ -290,6 +290,46 @@ test('history import keeps a ledger header that Ponytail extended and pads its r
   assert.equal(fs.readFileSync(ledger, 'utf8'), 'key,other\nx,y\n');
 });
 
+test('history import loads a Ponytail 5.4.0-style board with .mjs imports and passes board-threads.json', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const pluginDir = path.join(dir, 'ponytail');
+  const band = path.join(pluginDir, 'hooks', 'band');
+  fs.mkdirSync(band, { recursive: true });
+  fs.writeFileSync(path.join(band, 'logo.ts'), `export const LOGO: string = 'L';\n`);
+  fs.writeFileSync(path.join(band, 'rows.mjs'), `function parseCsv(text) { return text.trim().split('\\n').map(l => l.split(',')) }
+const count = rows => rows.length
+export { parseCsv, count as rowCount }
+`);
+  fs.writeFileSync(path.join(band, 'board.ts'), `import { parseCsv, rowCount as size } from './rows.mjs'
+import { LOGO } from './logo'
+export type Task = { key: string }
+export { parseCsv }
+export function tasksFrom(text: string): Task[] { return parseCsv(text).slice(1).map(r => ({ key: r[0] })) }
+export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
+  return LOGO + ':' + size(tasks) + ':' + tasks.map(t => t.key).sort().join('|') + ':' + metadata
+}
+`);
+  const ledgerDir = path.join(dir, 'band');
+  fs.mkdirSync(ledgerDir);
+  fs.writeFileSync(path.join(ledgerDir, 'demo.csv'), CSV_HEADER + '\nclaude-1,2026-01-01 00:00,demo\n');
+  fs.writeFileSync(path.join(ledgerDir, 'board-threads.json'), '{"meta":1}');
+  const id = '00000000-0000-0000-0000-0000000000c1';
+  const records = [
+    { type: 'session_meta', payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } },
+    { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 100, output_tokens: 10 } } } },
+  ];
+  fs.mkdirSync(path.join(dir, 'sessions'));
+  fs.writeFileSync(path.join(dir, 'sessions', `rollout-${id}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+  const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: ledgerDir, PONYTAIL_PLUGIN_DIR: pluginDir };
+
+  const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(JSON.parse(res.stdout).renderer, 'ponytail');
+  assert.equal(fs.readFileSync(path.join(ledgerDir, 'board.html'), 'utf8'), `L:2:claude-1|codex-${id}:{"meta":1}`);
+});
+
 test('history import finds the newest Ponytail board in cache order and honors the override', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

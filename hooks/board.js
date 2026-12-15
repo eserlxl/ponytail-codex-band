@@ -275,13 +275,26 @@ function loadPonytailBoardModule(ponytailDir) {
     throw new Error(`Ponytail board sources missing under ${bandDir}`);
   }
 
-  const compileTs = (tsPath, deps = {}) => {
+  // Ponytail 5.4.0's board.ts also imports './rows.mjs' and './navigation.mjs'. Each relative import is
+  // compiled the same way, once; one without an extension is a .ts file. Only files in hooks/band load.
+  const modules = new Map();
+  const compileTs = tsPath => {
+    if (modules.has(tsPath)) return modules.get(tsPath);
+    const exports = {};
+    modules.set(tsPath, exports);
+    const deps = {};
     let js = stripTypeScriptTypes(fs.readFileSync(tsPath, 'utf8'));
     js = js
-      .replace(/^import\s+\{\s*([^}]+)\s*\}\s+from\s+['"](\.\/\w+)['"]/gm, 'const { $1 } = __deps["$2"];')
+      .replace(/^import\s+\{\s*([^}]+)\s*\}\s+from\s+['"](\.\/[\w.-]+)['"]/gm, (_, names, spec) => {
+        const depPath = path.join(bandDir, path.extname(spec) ? spec : spec + '.ts');
+        if (path.dirname(depPath) !== bandDir) throw new Error(`Ponytail board import outside ${bandDir}: ${spec}`);
+        deps[spec] = compileTs(depPath);
+        return `const { ${names.replace(/(\w+)\s+as\s+(\w+)/g, '$1: $2')} } = __deps[${JSON.stringify(spec)}];`;
+      })
+      .replace(/^export\s+\{\s*([^}]+)\s*\}/gm, (_, names) =>
+        `Object.assign(exports, { ${names.replace(/(\w+)\s+as\s+(\w+)/g, '$2: $1')} })`)
       .replace(/^export\s+const\s+(\w+)/gm, 'const $1 = exports.$1')
       .replace(/^export\s+function\s+(\w+)/gm, 'exports.$1 = $1; function $1');
-    const exports = {};
     vm.runInNewContext(js, {
       exports,
       __deps: deps,
@@ -300,8 +313,7 @@ function loadPonytailBoardModule(ponytailDir) {
     return exports;
   };
 
-  const logo = compileTs(logoPath);
-  return compileTs(boardPath, { './logo': logo });
+  return compileTs(boardPath);
 }
 
 const BOARD_DATA_RE = /(<script type="application\/json" id="board-data">)[\s\S]*?(<\/script>)/;
@@ -406,7 +418,12 @@ function rebuildBoardHtml(ledgerDir, ponytailDir) {
     try {
       const board = loadPonytailBoardModule(ponytailDir);
       const tasks = csvFiles.flatMap(f => board.tasksFrom(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
-      const html = board.boardHtml(tasks, Date.now());
+      // Ponytail 5.4.0 places chats in projects from this index; older boards ignore the argument.
+      let metadata = '';
+      try {
+        metadata = fs.readFileSync(path.join(ledgerDir, 'board-threads.json'), 'utf8');
+      } catch {}
+      const html = board.boardHtml(tasks, Date.now(), metadata);
       writeAtomic(boardFile, html);
       return { boardFile, totalTasks: tasks.length, renderer: 'ponytail' };
     } catch {
