@@ -4,6 +4,8 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-15
+
 ### Added
 - `npm run compat` checks the plugin against every installed Ponytail: the board template loads, the ledger header and rows work with Ponytail's own writer and board, and the shared lock keeps all rows when both write at once. See docs/ponytail-compatibility.md.
 - `--import` prints `templateError` when the board falls back from Ponytail's template, so a broken template no longer goes unnoticed.
