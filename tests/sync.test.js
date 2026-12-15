@@ -248,6 +248,48 @@ if (process.env.OTHER_WRITER !== 'torn') {
   assert.deepEqual(endlessKeys, ['claude-early', ...Array(5).fill('claude-late')]);
 });
 
+test('history import keeps a ledger header that Ponytail extended and pads its rows to it', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
+  const id = '00000000-0000-0000-0000-0000000000f1';
+  const records = [
+    { type: 'session_meta', payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } },
+    { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 100, output_tokens: 10 } } } },
+  ];
+  fs.mkdirSync(path.join(dir, 'sessions'));
+  fs.writeFileSync(path.join(dir, 'sessions', `rollout-${id}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+  // Ponytail 5.4.0 writes its header with a trailing import_usage column.
+  const header = CSV_HEADER + ',import_usage';
+  const claude = 'claude-1,2026-01-01 00:00,demo,Claude task,0.5,1,1.0,10,5,,,,,,,Claude,v1.abc';
+  const ledger = path.join(dir, 'demo.csv');
+  fs.writeFileSync(ledger, `${header}\n${claude}\n`);
+
+  const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  const lines = fs.readFileSync(ledger, 'utf8').trimEnd().split('\n');
+  assert.equal(lines[0], header);
+  assert.equal(lines[1], claude);
+  const rows = parseCsvLocal(lines.join('\n')).slice(1);
+  assert.equal(rows[1][0], `codex-${id}`);
+  assert.equal(rows[1].length, 17);
+  assert.equal(rows[1][16], '');
+
+  // The padded row compares equal, so a second import leaves the file alone.
+  const before = fs.statSync(ledger);
+  const again = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(fs.statSync(ledger).ino, before.ino);
+
+  // A header that is not an extension of ours is still refused.
+  fs.writeFileSync(ledger, `key,other\nx,y\n`);
+  const refused = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /Unknown ledger schema/);
+  assert.equal(fs.readFileSync(ledger, 'utf8'), 'key,other\nx,y\n');
+});
+
 test('history import finds the newest Ponytail board in cache order and honors the override', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

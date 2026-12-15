@@ -4,6 +4,9 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Works with Ponytail 5.4.0, which appends an `import_usage` column to a ledger's header: a header that extends this plugin's own is kept and the plugin's rows are padded to it. Before, the first Claude turn under 5.4.0 made every Codex write to that project fail with "Unknown ledger schema", and `--import` stopped at that file.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
