@@ -4,6 +4,8 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-15
+
 ### Fixed
 - The board renders with Ponytail 5.4.0's template again: its `board.ts` imports `./rows.mjs` and `./navigation.mjs`, which the loader could not compile, so every sync wrote the standalone board instead. The board also gets Ponytail's `board-threads.json`, so Claude chats stay under their projects.
 
