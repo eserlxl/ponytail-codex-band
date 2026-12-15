@@ -330,7 +330,7 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
   assert.equal(fs.readFileSync(path.join(ledgerDir, 'board.html'), 'utf8'), `L:2:claude-1|codex-${id}:{"meta":1}`);
 });
 
-test('history import finds the newest Ponytail board in cache order and honors the override', t => {
+test('history import uses the newest complete Ponytail across both caches, Claude Code on ties, and honors the override', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const home = path.join(dir, 'home');
@@ -375,8 +375,18 @@ export function boardHtml(tasks: string[], now: number) { return '<h1>' + logo +
   checkBoard('Claude board');
 
   fs.rmSync(codexCache);
+  // An older Codex copy does not replace the newer Claude Code one.
   writeBoard(path.join(codexCache, '1.0.0'), 'Codex board');
-  checkBoard('Codex board');
+  checkBoard('Claude board');
+
+  // A newer Codex copy wins; its package.json version counts, not the directory name.
+  writeBoard(path.join(codexCache, 'current'), 'Newer Codex board');
+  fs.writeFileSync(path.join(codexCache, 'current', 'package.json'), JSON.stringify({ version: '1.13.0' }));
+  checkBoard('Newer Codex board');
+
+  // On equal versions the Claude Code copy wins, since Claude Code renders the same board.
+  writeBoard(path.join(claudeCache, '1.13.0'), 'Same-version Claude board');
+  checkBoard('Same-version Claude board');
 
   const override = path.join(dir, 'override');
   writeBoard(override, 'Override board');

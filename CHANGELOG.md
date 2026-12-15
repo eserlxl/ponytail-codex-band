@@ -4,6 +4,9 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- The board uses the newest complete Ponytail install from the Claude Code and Codex caches (by its `package.json` version), and Claude Code's copy on equal versions. Before, a Codex copy was used even when it was older, so the shared board switched layouts between Claude Code and Codex syncs.
+
 ## [0.3.2] - 2026-12-15
 
 ### Fixed

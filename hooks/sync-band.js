@@ -13,16 +13,24 @@ const uuid = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 function installedPonytail() {
   if (process.env.PONYTAIL_PLUGIN_DIR) return process.env.PONYTAIL_PLUGIN_DIR;
-  for (const home of [codexHome, path.join(os.homedir(), '.claude')]) {
+  // Use the newest complete install from either cache. Claude Code renders the same board.html with its own
+  // copy, so on equal versions its copy wins and the board layout does not flip with the last writer.
+  const found = [];
+  for (const home of [path.join(os.homedir(), '.claude'), codexHome]) {
     const cache = path.join(home, 'plugins/cache/ponytail/ponytail');
-    let versions;
-    try { versions = fs.readdirSync(cache); } catch { continue; }
-    for (const version of versions.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))) {
-      const dir = path.join(cache, version);
+    let names;
+    try { names = fs.readdirSync(cache); } catch { continue; }
+    for (const name of names) {
+      const dir = path.join(cache, name);
       // The board loader needs logo.ts too; a partial install would fall back to the standalone board.
-      if (['board.ts', 'logo.ts'].every(f => fs.existsSync(path.join(dir, 'hooks/band', f)))) return dir;
+      if (!['board.ts', 'logo.ts'].every(f => fs.existsSync(path.join(dir, 'hooks/band', f)))) continue;
+      let version = name;
+      try { version = String(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version || name); } catch {}
+      found.push({ dir, version });
     }
   }
+  // shortcut: a numeric compare ranks 1.0.0-rc.1 above 1.0.0; Ponytail publishes no pre-releases, use SemVer precedence if it starts.
+  return found.sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }))[0]?.dir;
 }
 
 function validUsage(value) {
