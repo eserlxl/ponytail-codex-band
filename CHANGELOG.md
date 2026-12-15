@@ -4,6 +4,9 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `npm test` now checks the verdicts of `npm run compat` against fake Ponytail installs: a template the loader cannot compile, one that fails to render or reads no rows, and a header that does not extend ours.
+
 ## [0.3.3] - 2026-12-15
 
 ### Added
