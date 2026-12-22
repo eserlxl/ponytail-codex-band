@@ -93,7 +93,7 @@ test('SubagentStop and Interrupt record the session whose turn ended, with that 
   assert.equal(new Set(Object.values(hooks).map(([{ hooks: [{ command }] }]) => command)).size, 1);
 });
 
-test('history import regenerates standalone boards and refreshes preserved Ponytail pages', t => {
+test('history import writes the standalone board over any page when no Ponytail template is usable', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
@@ -117,10 +117,11 @@ test('history import regenerates standalone boards and refreshes preserved Ponyt
   assert.match(standalone.templateError, /Ponytail board sources missing under .*absent/);
   assert.match(standalone.html, /<title>Ponytail Board<\/title>/);
 
-  const ponytail = importBoard('ponytail', `<html><body>KEEP-ME${dataBlock}</body></html>`);
-  assert.equal(ponytail.renderer, 'fallback');
+  // A page Ponytail 5.4.0 rendered needs fields that only its template fills in: with fresh rows alone it lists none.
+  const ponytail = importBoard('ponytail', `<html><body>OLD-PAGE${dataBlock}</body></html>`);
+  assert.equal(ponytail.renderer, 'standalone');
   assert.match(ponytail.templateError, /Ponytail board sources missing/);
-  assert.match(ponytail.html, /KEEP-ME/);
+  assert.doesNotMatch(ponytail.html, /OLD-PAGE/);
   assert.match(ponytail.html, /id="board-data">\{"now":\d+,"tasks":\[\]\}<\/script>/);
 });
 

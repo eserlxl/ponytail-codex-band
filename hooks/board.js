@@ -316,8 +316,6 @@ function loadPonytailBoardModule(ponytailDir) {
   return compileTs(boardPath);
 }
 
-const BOARD_DATA_RE = /(<script type="application\/json" id="board-data">)[\s\S]*?(<\/script>)/;
-
 function serializeBoardPayload(tasks, now) {
   return JSON.stringify({ now, tasks })
     .replace(/</g, '\\u003c')
@@ -450,16 +448,7 @@ function rebuildBoardHtml(ledgerDir, ponytailDir, parents) {
       // Say why Ponytail's template was not used; a silent fallback hid two Ponytail 5.4.0 breaks.
       const templateError = ponytailDir ? error.message : 'no Ponytail install found';
       const tasks = csvFiles.flatMap(f => tasksFromLocal(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
-      const payload = serializeBoardPayload(tasks, Date.now());
-      if (fs.existsSync(boardFile)) {
-        const current = fs.readFileSync(boardFile, 'utf8');
-        if (BOARD_DATA_RE.test(current) && !current.includes('id="board-summary"')) {
-          const updated = current.replace(BOARD_DATA_RE, (_, open, close) => `${open}${payload}${close}`);
-          writeAtomic(boardFile, updated);
-          return { boardFile, totalTasks: tasks.length, renderer: 'fallback', templateError };
-        }
-      }
-      writeAtomic(boardFile, renderStandaloneBoardHtml(payload));
+      writeAtomic(boardFile, renderStandaloneBoardHtml(serializeBoardPayload(tasks, Date.now())));
       return { boardFile, totalTasks: tasks.length, renderer: 'standalone', templateError };
     }
   });
