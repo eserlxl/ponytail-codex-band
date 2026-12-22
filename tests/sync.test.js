@@ -363,9 +363,10 @@ test('a session counts what its own rollout files add: after going back, in a fo
   const last = rollout('sessions', 2, `${root}_${third}`, {}, [...prompt('Edited again', 'gpt-2'), spend(root, 'r5', 100), ended('r5', 2), ...prompt('Last', 'gpt-3'), spend(root, 'r6', 200)]);
   // Back a third time, and stopped before the first response: Codex has only noted the count of the turns it kept.
   const stopped = rollout('sessions', 3, `${root}_${fourth}`, back, [count(100)]);
-  run([], JSON.stringify({ hook_event_name: 'Stop', session_id: root, transcript_path: last }));
-  run([], JSON.stringify({ hook_event_name: 'Interrupt', session_id: root, transcript_path: stopped }));
   const rootRow = [root, 'First prompt', '6', '3.0', '600', '120', 'Codex · gpt 3'];
+  run([], JSON.stringify({ hook_event_name: 'Stop', session_id: root, transcript_path: last }));
+  assert.deepEqual(rows(), [rootRow]); // Read from the last file first, then from the others.
+  run([], JSON.stringify({ hook_event_name: 'Interrupt', session_id: root, transcript_path: stopped }));
   assert.deepEqual(rows(), [rootRow]);
   assert.equal(parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'))[1][1], formatStamp(Date.parse('2026-01-01T00:00:00Z')));
 
@@ -512,7 +513,7 @@ if (process.env.OTHER_WRITER !== 'torn') {
     fs.writeFileSync(ledger, [CSV_HEADER, claudeRow('claude-early')].join('\n') + '\n');
     const env = {
       ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent'),
-      OTHER_WRITER: mode, NODE_OPTIONS: `--require ${shim}`,
+      OTHER_WRITER: mode, NODE_OPTIONS: `--require "${shim}"`,
     };
     const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
     assert.equal(res.status, 0, res.stderr);
@@ -525,7 +526,7 @@ if (process.env.OTHER_WRITER !== 'torn') {
   const endless = spawnSync(process.execPath, ['--no-warnings', script, '--import'], {
     env: {
       ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent'),
-      OTHER_WRITER: 'endless', NODE_OPTIONS: `--require ${shim}`,
+      OTHER_WRITER: 'endless', NODE_OPTIONS: `--require "${shim}"`,
     },
     timeout: 5000,
     encoding: 'utf8',
