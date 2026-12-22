@@ -625,7 +625,7 @@ export type Task = { key: string }
 export { parseCsv }
 export function tasksFrom(text: string): Task[] { return parseCsv(text).slice(1).map(r => ({ key: r[0] })) }
 export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
-  return LOGO + ':' + size(tasks) + ':' + tasks.map(t => t.key).sort().join('|') + ':' + metadata
+  return LOGO + ':' + size(tasks) + ':' + tasks.map(t => t.key).sort().join('|') + ':' + metadata.slice(0, 1000)
 }
 `);
   const ledgerDir = path.join(dir, 'band');
@@ -681,18 +681,21 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
   importBoard(`{${codex('')}`);
   assert.equal(fs.existsSync(index), false);
 
-  // A file size limit stands in for a nearly full disk: the ledger fits, but not the index, which lacks the session, or not the
-  // board. The page that is there stays, and Codex shows why.
+  // A file size limit stands in for a nearly full disk: first the index does not fit, then the page. The other one is written,
+  // and Codex shows why something is missing.
   const page = path.join(ledgerDir, 'board.html');
-  const before = fs.readFileSync(page, 'utf8');
-  const large = `{"claude-1":{"kind":"chat","title":"${'x'.repeat(200000)}"}`;
-  for (const metadata of [large + '}', `${large},${codex('')}`]) {
+  const limited = metadata => {
     fs.writeFileSync(index, metadata);
+    fs.writeFileSync(page, 'old');
     const res = spawnSync('/bin/sh', ['-c', 'ulimit -f 100; exec "$0" --no-warnings "$1"', process.execPath, script], { env, input, timeout: 5000, encoding: 'utf8' });
     assert.match(JSON.parse(res.stdout).systemMessage, /^Ponytail Band: EFBIG/, res.stdout + res.stderr);
-    assert.equal(fs.readFileSync(page, 'utf8'), before);
-    assert.equal(fs.readFileSync(index, 'utf8'), metadata);
-  }
+    return [fs.readFileSync(index, 'utf8'), fs.readFileSync(page, 'utf8').slice(0, 4)];
+  };
+  const large = 'x'.repeat(200000);
+  const metadata = `{"claude-1":{"kind":"chat","title":"${large}"}}`;
+  assert.deepEqual(limited(metadata), [metadata, 'L:4:']);
+  fs.appendFileSync(path.join(ledgerDir, 'demo.csv'), `claude-${large},2026-01-01 00:00,demo\n`);
+  assert.deepEqual(limited(claude + '}'), [`${claude},${codex('').replace(/"kind":"child","parent":"[^"]+"/g, '"kind":"chat"')}`, 'old']);
 });
 
 test('history import uses the newest complete Ponytail across both caches, Claude Code on ties, and honors the override', t => {

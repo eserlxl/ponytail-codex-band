@@ -345,12 +345,10 @@ function renderStandaloneBoardHtml(tasks, templateError) {
 }
 
 /**
- * Give every Codex row an entry in Ponytail's thread index and return the index text: Ponytail 5.4.0's board lists a row
- * under its project only if it has one. `parents` maps a subagent's key to the key of the session that started it.
+ * The text of Ponytail's thread index with an entry for every Codex row: Ponytail 5.4.0's board lists a row under its
+ * project only if it has one. `parents` maps a subagent's key to the key of the session that started it.
  */
-function indexCodexThreads(file, tasks, parents) {
-  let text = '';
-  try { text = fs.readFileSync(file, 'utf8'); } catch {}
+function indexCodexThreads(text, tasks, parents) {
   let index;
   try { index = JSON.parse(text || '{}'); } catch {}
   if (!index) return text;
@@ -362,10 +360,7 @@ function indexCodexThreads(file, tasks, parents) {
     if (parent) index[threadId(key)] = { ...index[threadId(key)], kind: 'child', parent: threadId(parent) };
     else index[threadId(key)] ??= { kind: 'chat' };
   }
-  const updated = JSON.stringify(index);
-  // Never create the file: Ponytail indexes the Claude history only while it is missing.
-  if (text && updated !== text) writeAtomic(file, updated);
-  return updated;
+  return JSON.stringify(index);
 }
 
 /** Rebuild board.html from the ledgers. The caller holds the ledger lock. */
@@ -373,16 +368,24 @@ function rebuildBoardHtml(ledgerDir, ponytailDir, parents) {
   // Emacs puts a link to nowhere, .#name.csv, beside a file with unsaved changes.
   const csvFiles = fs.readdirSync(ledgerDir).filter(f => f.endsWith('.csv') && fs.existsSync(path.join(ledgerDir, f))).sort();
   const boardFile = path.join(ledgerDir, 'board.html');
+  const indexFile = path.join(ledgerDir, 'board-threads.json');
 
   try {
     const board = loadPonytailBoardModule(ponytailDir);
     const tasks = csvFiles.flatMap(f => board.tasksFrom(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
-    // Boards before Ponytail 5.4.0 ignore the index.
-    const html = board.boardHtml(tasks, Date.now(), indexCodexThreads(path.join(ledgerDir, 'board-threads.json'), tasks, parents));
-    writeAtomic(boardFile, html);
+    let text = '';
+    try { text = fs.readFileSync(indexFile, 'utf8'); } catch {}
+    const index = indexCodexThreads(text, tasks, parents);
+    // One may fail without the other: on a full disk, or when the index cannot be replaced.
+    try {
+      // Never create the index: Ponytail reads the Claude history only while it is missing.
+      if (text && index !== text) writeAtomic(indexFile, index);
+    } finally {
+      writeAtomic(boardFile, board.boardHtml(tasks, Date.now(), index)); // Boards before Ponytail 5.4.0 ignore the index.
+    }
     return { boardFile, totalTasks: tasks.length, renderer: 'ponytail' };
   } catch (error) {
-    if (error.unwritten) throw error; // A full disk is no fault of the template: the page that is there stays.
+    if (error.unwritten) throw error; // A full disk is no fault of the template: no plain table for that.
     // Say why Ponytail's template was not used; a silent fallback hid two Ponytail 5.4.0 breaks.
     const templateError = ponytailDir ? error.message : 'no Ponytail install found';
     const tasks = csvFiles.flatMap(f => tasksFromLocal(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
