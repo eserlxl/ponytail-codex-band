@@ -190,10 +190,9 @@ test('the ledger lock sweep removes stale writeAtomic temp files and preserves l
     fs.utimesSync(file, staleTime, staleTime);
   }
 
-  withLedgerLock(dir, () => {});
+  withLedgerLock(dir, () => assert.equal(fs.existsSync(orphan), false)); // Gone before the first ledger is read.
 
   assert.equal(fs.existsSync(ledger), true);
-  assert.equal(fs.existsSync(orphan), false);
 });
 
 function setLockTimeout(t, ms) {

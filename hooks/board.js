@@ -150,6 +150,7 @@ function withLedgerLock(ledgerDir, fn) {
   }
 
   try {
+    // Before any ledger is read: a Ponytail that lost the lock learns it when its own temp file is gone.
     sweepStaleTempFiles(ledgerDir);
     return fn();
   } finally {
