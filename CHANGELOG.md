@@ -4,6 +4,8 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-22
+
 After the update, open a new Codex session and trust the plugin's three hooks again; until then nothing is recorded.
 
 ### Fixed
