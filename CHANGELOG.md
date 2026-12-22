@@ -4,6 +4,8 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+After the update, open a new Codex session and trust the plugin's three hooks again; until then nothing is recorded.
+
 ### Fixed
 - What you write into a column of your own in the row of a Codex session also stays after Ponytail 5.4.0 has recorded a Claude Code task in the same ledger. Ponytail then removes the column's name from the first line, and in 0.4.1 the value went with the session's next turn or an import. Now the value stays in the row.
 
