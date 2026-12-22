@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { json } = require('node:stream/consumers');
 const { CSV_HEADER, defaultLedgerDir, formatStamp, parseCsvLocal, csvField,
   rebuildBoardHtml, withLedgerLock, writeAtomic } = require('./board');
 
@@ -154,7 +155,7 @@ async function readRollout(file, endingTurn) {
     // file, and a copied one, which began before this session or, cut off to start a subagent, has no duration.
     if (p.type === 'turn_aborted' && legacyTurns.has(p.turn_id) &&
       (!copied || (p.duration_ms >= 0 && p.started_at >= Math.floor(started / 1000)))) turns.add(p.turn_id);
-    if ((p.type === 'task_complete' || p.type === 'turn_aborted') && p.turn_id && Number.isFinite(p.duration_ms) && p.duration_ms >= 0)
+    if ((p.type === 'task_complete' || p.type === 'turn_aborted') && p.duration_ms > 0)
       durations.set(p.turn_id, p.duration_ms);
     if (!title) title = eventTitle(p);
   }
@@ -208,25 +209,19 @@ function rolloutFiles(pattern) {
 
 function sync(rows) {
   const dir = defaultLedgerDir();
-  const groups = new Map();
-  for (const row of rows) {
-    const filename = row[2].replace(/[^\w.-]/g, '_') + '.csv';
-    if (!groups.has(filename)) groups.set(filename, new Map());
-    groups.get(filename).set(row[0], row);
-  }
+  const groups = Map.groupBy(rows, row => row[2].replace(/[^\w.-]/g, '_') + '.csv');
   return withLedgerLock(dir, () => {
     for (const [filename, updates] of groups) {
       const file = path.join(dir, filename);
       // Ponytail before 5.4.0 writes the same files without this lock: merge again if one changed meanwhile.
       for (let attempt = 1; ; attempt++) {
         const contents = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-        const [header, ...prior] = parseCsvLocal(contents);
+        const [header = CSV_HEADER.split(','), ...prior] = parseCsvLocal(contents);
         // Ponytail 5.4.0 appends columns (import_usage) to the shared header: keep it, and pad our rows to it.
-        const columns = header ? header.join(',') : CSV_HEADER;
-        if (columns !== CSV_HEADER && !columns.startsWith(CSV_HEADER + ',')) throw new Error('Unknown ledger schema in ' + file);
-        const width = header ? header.length : 0;
-        const fit = row => (row.length < width ? row.concat(Array(width - row.length).fill('')) : row);
-        const pending = new Map(updates);
+        const columns = header.join(',');
+        if (!(columns + ',').startsWith(CSV_HEADER + ',')) throw new Error('Unknown ledger schema in ' + file);
+        const fit = row => row.concat(Array(Math.max(0, header.length - row.length)).fill(''));
+        const pending = new Map(updates.map(row => [row[0], row]));
         const merged = prior.map(row => {
           const next = pending.get(row[0]);
           pending.delete(row[0]);
@@ -248,25 +243,22 @@ function sync(rows) {
 
 async function main(args) {
   if (args.length === 1 && args[0] === '--import') {
-    const sessions = new Map();
+    const rollouts = [];
     for (const file of rolloutFiles('rollout-*.jsonl')) {
       try {
         const rollout = await readRollout(file);
         if (!rollout) throw new Error('no session header');
-        sessions.set(rollout.id, [...sessions.get(rollout.id) || [], rollout]);
+        rollouts.push(rollout);
       } catch (error) {
         console.error(`skip ${file}: ${error.message}`);
       }
     }
     const names = givenNames();
-    const rows = [...sessions.values()].map(rollouts => sessionRow(rollouts, names));
+    const rows = [...Map.groupBy(rollouts, rollout => rollout.id).values()].map(files => sessionRow(files, names));
     for (const row of rows) if (!row[7]) console.error(`skip ${row[0]}: no token usage of its own`);
     console.log(JSON.stringify({ sessions: rows.filter(row => row[7]).length, ...sync(rows) }));
   } else if (!args.length && !process.stdin.isTTY) {
-    let input = '';
-    process.stdin.setEncoding('utf8');
-    for await (const chunk of process.stdin) input += chunk;
-    const hook = JSON.parse(input);
+    const hook = await json(process.stdin);
     // SubagentStop names the parent in session_id and transcript_path, and the subagent in two fields of its own.
     const transcript = hook.agent_transcript_path || hook.transcript_path;
     const [, id, later] = transcript?.match(rolloutName) || [];

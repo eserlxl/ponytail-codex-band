@@ -16,6 +16,6 @@ Each session is written once, under its full ID, in the project named after the 
 
 ## What is written
 
-The CSV and HTML stay local. The task title on the board is the session's name in Codex, if it has one of its own, or up to the first 100 characters of its first user message (for some subagents, the instructions they were given). A subagent with a task name is titled by it (`Codex · spec_review`), and any other session without a message of its own by the last 8 characters of its ID (`Codex · 1a2b3c4d`), after its kind if it is one of Codex's internal agents (`Codex · guardian 1a2b3c4d`). Existing Claude and Antigravity records are kept.
+The task title on the board is the session's name in Codex, if it has one of its own, or up to the first 100 characters of its first user message (for some subagents, the instructions they were given). A subagent with a task name is titled by it (`Codex · spec_review`), and any other session without a message of its own by the last 8 characters of its ID (`Codex · 1a2b3c4d`), after its kind if it is one of Codex's internal agents (`Codex · guardian 1a2b3c4d`).
 
 Removing the plugin leaves its rows. To take them out, delete the lines that start with `codex-` from the `.csv` files, but not the folder, which also holds Claude's rows. The board changes when Ponytail next writes it.

@@ -8,6 +8,7 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const { json } = require('stream/consumers');
 const { pathToFileURL } = require('url');
 const { spawn, spawnSync } = require('child_process');
 const { CSV_HEADER, loadPonytailBoardModule, parseCsvLocal, withLedgerLock } = require('../hooks/board');
@@ -75,7 +76,7 @@ async function checkInstall(name, dir) {
   // b) Ponytail's header extends ours, and one ledger holds a Ponytail row and ours, both read back by its board.
   const header = ponytailHeader(dir);
   const old = header === CSV_HEADER; // 5.4.0 added a column, and the files that the last two checks need.
-  if (!header || (header !== CSV_HEADER && !header.startsWith(CSV_HEADER + ','))) {
+  if (!(header + ',').startsWith(CSV_HEADER + ',')) {
     return report(name, 'ledger header', false, `Ponytail writes "${header}", ours is "${CSV_HEADER}"`);
   } else {
     await withTemp(async tmp => {
@@ -165,9 +166,7 @@ async function checkCodex() {
     fs.mkdirSync(cwd);
     const server = http.createServer(async (req, res) => {
       if (req.method !== 'POST') return res.writeHead(404).end();
-      let body = '';
-      for await (const chunk of req) body += chunk;
-      const { input, tools } = JSON.parse(body);
+      const { input, tools } = await json(req);
       const call = (tool, args) => ({ type: 'function_call', call_id: tool, name: tool, arguments: JSON.stringify(args),
         namespace: tools.find(group => group.tools?.some(t => t.name === tool))?.name });
       const child = JSON.stringify(input.filter(item => item.type !== 'function_call')).includes('CHILD-PROMPT');
@@ -236,7 +235,4 @@ async function main() {
 
 // Node runs the 'exit' handlers, which remove the temp folders, only if the process is not ended by the signal itself.
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
-main().catch(error => {
-  console.error(error.stack || error.message);
-  process.exitCode = 1;
-});
+main();

@@ -21,15 +21,6 @@ const LOCK_STALE_MS = 15000;
 const LOCK_MAX_HOLD_MS = 5 * 60 * 1000;
 const TMP_ORPHAN_RE = /\.tmp\.\d+\.\d+\.\d+$/;
 
-function lockTimeoutMs() {
-  const raw = String(process.env.PONYTAIL_LOCK_TIMEOUT_MS || '').trim();
-  if (/^\d+$/.test(raw)) {
-    const ms = Number(raw);
-    if (Number.isSafeInteger(ms) && ms > 0) return ms;
-  }
-  return 5000;
-}
-
 /** Remove orphaned writeAtomic temporary files older than LOCK_STALE_MS in dir. */
 function sweepStaleTempFiles(dir) {
   let names = [];
@@ -41,8 +32,7 @@ function sweepStaleTempFiles(dir) {
     if (!TMP_ORPHAN_RE.test(name)) continue;
     const full = path.join(dir, name);
     try {
-      const st = fs.statSync(full);
-      if (st.isFile() && st.mtimeMs < cutoff) fs.rmSync(full, { force: true });
+      if (fs.statSync(full).mtimeMs < cutoff) fs.rmSync(full);
     } catch {}
   }
 }
@@ -59,7 +49,7 @@ function writeAtomic(filePath, content, expected) {
     mode = fs.statSync(filePath).mode & 0o777;
   } catch {}
   try {
-    fs.writeFileSync(tmp, content, mode === undefined ? 'utf8' : { encoding: 'utf8', mode });
+    fs.writeFileSync(tmp, content, { mode });
     if (mode !== undefined) fs.chmodSync(tmp, mode);
     if (expected !== undefined) {
       let current = '';
@@ -82,12 +72,9 @@ function writeAtomic(filePath, content, expected) {
 }
 
 function isLockHolderAlive(token) {
-  const m = /^(\d+):/.exec(token);
-  const pid = m ? Number(m[1]) : 0;
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  const pid = Number(/^(\d+):/.exec(token)?.[1]);
   try {
-    process.kill(pid, 0);
-    return true;
+    return pid > 0 && process.kill(pid, 0);
   } catch (err) {
     return err.code === 'EPERM';
   }
@@ -136,7 +123,7 @@ function withLedgerLock(ledgerDir, fn) {
     }));
   };
 
-  const deadline = Date.now() + lockTimeoutMs();
+  const deadline = Date.now() + (Math.max(0, Number(process.env.PONYTAIL_LOCK_TIMEOUT_MS)) || 5000);
   while (true) {
     try {
       const fd = fs.openSync(lockPath, 'wx');
@@ -254,8 +241,7 @@ function loadPonytailBoardModule(ponytailDir) {
     const exports = {};
     modules.set(tsPath, exports);
     const deps = {};
-    let js = stripTypeScriptTypes(fs.readFileSync(tsPath, 'utf8'));
-    js = js
+    const js = stripTypeScriptTypes(fs.readFileSync(tsPath, 'utf8'))
       .replace(/^import\s+\{\s*([^}]+)\s*\}\s+from\s+['"](\.\/[\w.-]+)['"]/gm, (_, names, spec) => {
         const depPath = path.join(bandDir, path.extname(spec) ? spec : spec + '.ts');
         deps[spec] = compileTs(depPath);
@@ -272,12 +258,9 @@ function loadPonytailBoardModule(ponytailDir) {
   return compileTs(boardPath);
 }
 
-function serializeBoardPayload(tasks, now, templateError) {
-  return JSON.stringify({ now, tasks, templateError }).replace(/</g, '\\u003c');
-}
-
 /** Render a standalone HTML board when Ponytail's TypeScript board renderer is not installed. */
-function renderStandaloneBoardHtml(payload) {
+function renderStandaloneBoardHtml(tasks, templateError) {
+  const payload = JSON.stringify({ tasks, templateError }).replace(/</g, '\\u003c');
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -402,7 +385,7 @@ function rebuildBoardHtml(ledgerDir, ponytailDir, parents) {
     // Say why Ponytail's template was not used; a silent fallback hid two Ponytail 5.4.0 breaks.
     const templateError = ponytailDir ? error.message : 'no Ponytail install found';
     const tasks = csvFiles.flatMap(f => tasksFromLocal(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
-    writeAtomic(boardFile, renderStandaloneBoardHtml(serializeBoardPayload(tasks, Date.now(), ponytailDir && templateError)));
+    writeAtomic(boardFile, renderStandaloneBoardHtml(tasks, ponytailDir && templateError));
     return { boardFile, totalTasks: tasks.length, renderer: 'standalone', templateError };
   }
 }
