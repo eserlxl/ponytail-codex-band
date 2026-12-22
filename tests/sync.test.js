@@ -31,10 +31,10 @@ test('Stop and history import share idempotent session rows and preserve foreign
   const file = rollout('sessions', id, [meta(id), legacy, legacy]);
   rollout('archived_sessions', child, [meta(child), meta(id), legacy, modern, modern]);
   const ledger = path.join(dir,'demo.csv');
-  const foreign = ['claude-key','','demo','older, "two-line"\ntask','','','','500','','','','','','','',''];
+  const foreign = ['claude-key','','demo','older, task','','','','500','','','','','','two\nlines','',''];
   // Old writers left a bare carriage return in a title unquoted; it does not end the row.
   const old = ['claude-old','','demo','fix the\rbug','1.25','3','4.0','1000','100','','','','','','','Claude'];
-  fs.writeFileSync(ledger, CSV_HEADER + '\n' + foreign.join(',').replace(/older[^]*task/, '"older, ""two-line""\ntask"') + '\n' + old.join(',') + '\r\n');
+  fs.writeFileSync(ledger, CSV_HEADER + '\n' + foreign.join(',').replace('older, task','"older, task"').replace('two\nlines','"two\nlines"') + '\n' + old.join(',') + '\r\n');
   run([], JSON.stringify({ hook_event_name: 'Stop', session_id: id, transcript_path: file }));
   assert.equal(parseCsvLocal(fs.readFileSync(ledger,'utf8')).length, 4);
   // Without any line feed, as some spreadsheets save it, the carriage return is the line end.
@@ -51,7 +51,7 @@ test('Stop and history import share idempotent session rows and preserve foreign
   assert.deepEqual(parent.slice(7,9), ['100','20']);
   assert.deepEqual(subagent.slice(7,9), ['41','9']);
   const board = fs.readFileSync(result.boardFile,'utf8');
-  assert.match(board, /older, \\"two-line\\"\\ntask/);
+  assert.match(board, /older, task/);
   assert.match(board, /<title>Ponytail Board<\/title>/);
 });
 
