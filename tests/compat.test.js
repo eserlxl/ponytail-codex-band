@@ -41,7 +41,8 @@ function runCompat(t, header, files) {
   fakePonytail(path.join(dir, 'ponytail'), header, files);
   fs.mkdirSync(path.join(dir, 'bin'));
   if (files?.codex) fs.writeFileSync(path.join(dir, 'bin', 'codex'), files.codex, { mode: 0o755 });
-  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: 'ponytail', TMPDIR: dir, PATH: path.join(dir, 'bin') };
+  // The lock check holds the lock for longer than a user's own limit may allow.
+  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: 'ponytail', TMPDIR: dir, PATH: path.join(dir, 'bin'), PONYTAIL_LOCK_TIMEOUT_MS: '500' };
   return new Promise(resolve => execFile(process.execPath, ['--no-warnings', compat], { cwd: dir, env, timeout: 30000 },
     (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr, left: fs.readdirSync(dir).filter(name => name !== 'ponytail' && name !== 'bin') })));
 }
@@ -163,6 +164,8 @@ test('compat fails a Ponytail whose writer loses, repeats or leaves something be
     [`if (${own}) fs.writeFileSync(file + '.tmp.1.2.3', '');`, /^FAIL .* lock interop: exits 0,0,0,0, 80\/80 rows, 80 unique, temp files 1$/m],
     [`if (${own} && key.endsWith('-0')) process.on('exit', () => { console.error('Error: late'); process.exitCode = 3; });`,
       /^FAIL .* lock interop: exits 3,3,0,0, 80\/80 rows, 80 unique, temp files 0; Error: late$/m],
+    [`if (${own}) return fs.appendFileSync(file, (fs.existsSync(file) ? '' : header + '\\n') + row + '\\n');`,
+      /^FAIL .* lock interop: exits .*; a writer did not wait for \.agy-band\.lock$/m],
   ];
   await Promise.all(cases.map(async ([ledger, expected], i) => {
     const res = await runCompat(t, CSV_HEADER, { ledger });

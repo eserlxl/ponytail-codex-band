@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { spawn, spawnSync } = require('child_process');
-const { CSV_HEADER, loadPonytailBoardModule, parseCsvLocal } = require('../hooks/board');
+const { CSV_HEADER, loadPonytailBoardModule, parseCsvLocal, withLedgerLock } = require('../hooks/board');
 
 const syncScript = path.join(__dirname, '..', 'hooks', 'sync-band.js');
 const STRESS_ROWS = 20;
@@ -117,9 +117,15 @@ async function checkInstall(name, dir) {
   if (old && !fs.existsSync(ledgerJs)) return console.log(`SKIP ${name} lock interop: no hooks/band/ledger.js (Ponytail before 5.4.0)`);
   if (!header) return;
   await withTemp(tmp => {
-    const env = { ...process.env, PONYTAIL_BAND_DIR: tmp, PONYTAIL_PLUGIN_DIR: dir };
-    const workers = ['ponytail', 'ponytail', 'codex', 'codex'].map(who =>
-      spawn(process.execPath, ['--no-warnings', __filename, '--worker', who, tmp, dir, header], { env, stdio: ['ignore', 'ignore', 'pipe'] }));
+    const env = { ...process.env, PONYTAIL_BAND_DIR: tmp, PONYTAIL_PLUGIN_DIR: dir, PONYTAIL_LOCK_TIMEOUT_MS: '' };
+    // Writers without a common lock lose a row only now and then. So all four start while this process has the lock, and none
+    // may write before it is released.
+    const [workers, early] = withLedgerLock(tmp, () => {
+      const started = ['ponytail', 'ponytail', 'codex', 'codex'].map(who =>
+        spawn(process.execPath, ['--no-warnings', __filename, '--worker', who, tmp, dir, header], { env, stdio: ['ignore', 'ignore', 'pipe'] }));
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+      return [started, fs.existsSync(path.join(tmp, 'compat.csv'))];
+    });
     const done = workers.map(w => new Promise(resolve => {
       let err = '';
       w.stderr.on('data', d => { err += d; });
@@ -130,9 +136,10 @@ async function checkInstall(name, dir) {
       const keys = new Set(rows.map(r => r[0]));
       const temps = fs.readdirSync(tmp).filter(f => f.includes('.tmp.'));
       const failed = exits.filter(e => e.code !== 0);
-      const ok = !failed.length && rows.length === 4 * STRESS_ROWS && keys.size === rows.length && !temps.length;
+      const ok = !early && !failed.length && rows.length === 4 * STRESS_ROWS && keys.size === rows.length && !temps.length;
       report(name, 'lock interop', ok, ok ? `${rows.length} rows from 4 writers` :
         `exits ${exits.map(e => e.code).join(',')}, ${rows.length}/${4 * STRESS_ROWS} rows, ${keys.size} unique, temp files ${temps.length}` +
+        (early ? '; a writer did not wait for .agy-band.lock' : '') +
         (failed.length ? `; ${failed[0].err.split('\n').find(l => /^\w*Error:/.test(l)) || failed[0].err.trim()}` : ''));
     });
   });
