@@ -8,7 +8,7 @@ npm run compat
 
 ## What the check runs
 
-For every complete Ponytail install the plugin would use (see [How it works](how-it-works.md#paths-and-environment)), or only `PONYTAIL_PLUGIN_DIR` when it is set, it prints one `PASS` or `FAIL` line per check:
+For every complete Ponytail install the plugin would use (see [How it works](how-it-works.md#paths-and-environment)), or only `PONYTAIL_PLUGIN_DIR` when it is set, it prints one `PASS` or `FAIL` line per check. If a file has moved or a Ponytail function throws, the line `FAIL ... checks stopped` gives the error, and the next install is still checked.
 
 | Check | Passes when |
 |--|--|

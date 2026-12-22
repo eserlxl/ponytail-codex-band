@@ -51,8 +51,7 @@ function ponytailHeader(dir) {
   return /CSV_HEADER\s*=\s*'([^']+)'/.exec(text)?.[1];
 }
 
-async function checkInstall({ dir, version }) {
-  const name = `ponytail ${version} (${dir.replace(os.homedir(), '~')})`;
+async function checkInstall(name, dir) {
   const ledgerJs = path.join(dir, 'hooks', 'band', 'ledger.js');
   const threadsJs = path.join(dir, 'hooks', 'band', 'threads.js');
 
@@ -139,7 +138,11 @@ async function main() {
   const override = process.env.PONYTAIL_PLUGIN_DIR;
   const installs = override ? [{ dir: override, version: 'override' }] : require(syncScript).ponytailInstalls();
   if (!installs.length) return console.log('no Ponytail install found');
-  for (const install of installs) await checkInstall(install);
+  for (const { dir, version } of installs) {
+    const name = `ponytail ${version} (${dir.replace(os.homedir(), '~')})`;
+    // A changed Ponytail can throw anywhere in the checks: say so and go on with the next install.
+    await checkInstall(name, dir).catch(error => report(name, 'checks stopped', false, error.message));
+  }
   if (results.includes(false)) process.exitCode = 1;
 }
 

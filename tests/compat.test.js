@@ -74,6 +74,23 @@ test('compat fails a Ponytail header that does not extend ours', t => {
   assert.match(res.stdout, /^FAIL .* ledger header: Ponytail writes "key,other"/m);
 });
 
+test('compat reports a check that throws and goes on with the next install', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-compat-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cache = path.join(dir, '.claude', 'plugins', 'cache', 'ponytail', 'ponytail');
+  fakePonytail(path.join(cache, '9.0.0'), CSV_HEADER);
+  fs.rmSync(path.join(cache, '9.0.0', 'hooks', 'band', 'metrics.ts'));
+  fakePonytail(path.join(cache, '8.0.0'), CSV_HEADER);
+  const env = { ...process.env, HOME: dir, CODEX_HOME: dir };
+  delete env.PONYTAIL_PLUGIN_DIR;
+  const res = spawnSync(process.execPath, ['--no-warnings', compat], { env, timeout: 30000, encoding: 'utf8' });
+
+  assert.equal(res.status, 1);
+  assert.equal(res.stderr, '');
+  assert.match(res.stdout, /^FAIL ponytail 9\.0\.0 \(~\S*\) checks stopped: ENOENT.*metrics\.ts/m);
+  assert.match(res.stdout, /^PASS ponytail 8\.0\.0 \(~\S*\) ledger header and rows$/m);
+});
+
 test('compat fails a template that compiles but cannot render, or loses rows', t => {
   const res = runCompat(t, CSV_HEADER, `export function tasksFrom(text: string) { return [] }
 export function boardHtml(): string { throw new Error('render broke') }
