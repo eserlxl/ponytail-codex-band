@@ -39,9 +39,11 @@ function runCompat(t, header, files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-compat-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fakePonytail(path.join(dir, 'ponytail'), header, files);
-  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: 'ponytail', TMPDIR: dir };
+  fs.mkdirSync(path.join(dir, 'bin'));
+  if (files?.codex) fs.writeFileSync(path.join(dir, 'bin', 'codex'), files.codex, { mode: 0o755 });
+  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: 'ponytail', TMPDIR: dir, PATH: path.join(dir, 'bin') };
   return new Promise(resolve => execFile(process.execPath, ['--no-warnings', compat], { cwd: dir, env, timeout: 30000 },
-    (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr, left: fs.readdirSync(dir).filter(name => name !== 'ponytail') })));
+    (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr, left: fs.readdirSync(dir).filter(name => name !== 'ponytail' && name !== 'bin') })));
 }
 
 test('compat passes a working Ponytail and skips the index and lock checks without their files', async t => {
@@ -51,7 +53,15 @@ test('compat passes a working Ponytail and skips the index and lock checks witho
   assert.match(res.stdout, /^PASS .* ledger header and rows$/m);
   assert.match(res.stdout, /^SKIP .* board index/m);
   assert.match(res.stdout, /^SKIP .* lock interop/m);
+  assert.match(res.stdout, /^no Codex found$/m);
   assert.doesNotMatch(res.stdout, /^FAIL/m);
+});
+
+test('compat fails with what the installed Codex said when no row is written', async t => {
+  const res = await runCompat(t, CSV_HEADER, { codex: '#!/bin/sh\n[ "$1" = --version ] && echo codex-cli 9.9.9 || echo "unknown command $1" >&2\n' });
+  assert.equal(res.status, 1, res.stdout + res.stderr);
+  assert.match(res.stdout, /^FAIL codex-cli 9\.9\.9 hooks: rows none; expected .*\n(unknown command plugin\n){2}unknown command exec$/m);
+  assert.match(res.stdout, /^FAIL codex-cli 9\.9\.9 import: rows none; expected /m);
 });
 
 test('compat checks that the board lists a Codex session and that Ponytail keeps its index entry', async t => {
@@ -113,7 +123,7 @@ test('compat reports a check that throws and a newest install without its board,
   fakePonytail(path.join(cache, '9.0.0'), CSV_HEADER);
   fs.rmSync(path.join(cache, '9.0.0', 'hooks', 'band', 'metrics.ts'));
   fakePonytail(path.join(cache, '8.0.0'), CSV_HEADER);
-  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, CLAUDE_CONFIG_DIR: '.claude' };
+  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, CLAUDE_CONFIG_DIR: '.claude', PATH: '' };
   delete env.PONYTAIL_PLUGIN_DIR;
   const res = spawnSync(process.execPath, ['--no-warnings', compat], { cwd: dir, env, timeout: 30000, encoding: 'utf8' });
 

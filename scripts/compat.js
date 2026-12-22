@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Checks this plugin against every installed Ponytail: run after each Ponytail update and before each release.
-// It only reads the Ponytail installs; everything it writes goes to temp dirs it removes.
+// Checks this plugin against every installed Ponytail and the installed Codex: run after each update of either and before each
+// release. It only reads the installs; everything it writes goes to temp dirs it removes.
 'use strict';
 
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -137,6 +138,65 @@ async function checkInstall(name, dir) {
   });
 }
 
+/** One turn with a subagent in the installed Codex, answered by a model server of our own: its hooks and an import must record both. */
+async function checkCodex() {
+  const { error, stdout } = spawnSync('codex', ['--version'], { encoding: 'utf8' });
+  if (error?.code === 'ENOENT') return console.log('no Codex found');
+  const name = stdout?.trim() || 'codex';
+  await withTemp(async tmp => {
+    const [plugin, home, cwd, ledgerDir] = ['plugin', 'home', 'compat', 'band'].map(dir => path.join(tmp, dir));
+    for (const part of ['.agents', '.codex-plugin', 'hooks', 'skills']) fs.cpSync(path.join(__dirname, '..', part), path.join(plugin, part), { recursive: true });
+    fs.mkdirSync(home);
+    fs.mkdirSync(cwd);
+    const server = http.createServer(async (req, res) => {
+      if (req.method !== 'POST') return res.writeHead(404).end();
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const { input, tools } = JSON.parse(body);
+      const call = (tool, args) => ({ type: 'function_call', call_id: tool, name: tool, arguments: JSON.stringify(args),
+        namespace: tools.find(group => group.tools?.some(t => t.name === tool))?.name });
+      const child = JSON.stringify(input.filter(item => item.type !== 'function_call')).includes('CHILD-PROMPT');
+      const calls = child ? [] : [call('spawn_agent', { task_name: 'compat_child', message: 'CHILD-PROMPT' }), call('wait_agent', {})];
+      const item = calls[input.filter(i => i.type === 'function_call_output').length] ||
+        { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'done' }] };
+      const usage = child ? { input_tokens: 32, output_tokens: 9, total_tokens: 41 } : { input_tokens: 80, output_tokens: 20, total_tokens: 100 };
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end([{ type: 'response.output_item.done', item }, { type: 'response.completed', response: { id: 'r', usage } }]
+        .map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    fs.writeFileSync(path.join(home, 'config.toml'), `model = "gpt-5.2"
+model_provider = "compat"
+[model_providers.compat]
+name = "compat"
+base_url = "http://127.0.0.1:${server.address().port}/v1"
+[features]
+multi_agent_v2 = true
+`);
+    const env = { ...process.env, HOME: tmp, CODEX_HOME: home, PONYTAIL_BAND_DIR: ledgerDir, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' };
+    let said = '';
+    for (const args of ['plugin marketplace add ../plugin', 'plugin add ponytail-codex-band@ponytail-codex-band',
+      'exec --skip-git-repo-check --dangerously-bypass-hook-trust ROOT-PROMPT']) {
+      await new Promise(resolve => {
+        const codex = spawn('codex', args.split(' '), { env, cwd, stdio: ['ignore', 'ignore', 'pipe'], timeout: 60000 });
+        codex.stderr.on('data', data => { said += data; });
+        codex.on('close', resolve);
+      });
+    }
+    server.close();
+    const file = path.join(ledgerDir, 'compat.csv');
+    const expected = 'Codex · compat_child 1 41 9 Codex · gpt 5.2, ROOT-PROMPT 1 300 60 Codex · gpt 5.2';
+    const check = what => {
+      const rows = fs.existsSync(file) ? parseCsvLocal(fs.readFileSync(file, 'utf8')).slice(1).map(row => [3, 5, 7, 8, 15].map(i => row[i]).join(' ')).sort().join(', ') : 'none';
+      report(name, what, rows === expected, rows === expected ? '' : `rows ${rows}; expected ${expected}\n${said.trim()}`);
+    };
+    check('hooks');
+    fs.rmSync(file, { force: true });
+    said = spawnSync(process.execPath, ['--no-warnings', path.join(plugin, 'hooks', 'sync-band.js'), '--import'], { env, encoding: 'utf8' }).stderr;
+    check('import');
+  });
+}
+
 async function main() {
   process.exitCode = 1; // Until every check has run: Node would end with 0 if a promise of Ponytail's never settled.
   const override = process.env.PONYTAIL_PLUGIN_DIR;
@@ -149,6 +209,7 @@ async function main() {
     // A changed Ponytail can throw anywhere in the checks: say so and go on with the next install.
     await checkInstall(name, path.resolve(dir)).catch(error => report(name, 'checks stopped', false, error.message));
   }
+  await checkCodex().catch(error => report('codex', 'checks stopped', false, error.message));
   process.exitCode = results.includes(false) ? 1 : 0;
 }
 

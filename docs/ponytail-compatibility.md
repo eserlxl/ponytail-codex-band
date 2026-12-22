@@ -1,6 +1,6 @@
-# Ponytail compatibility
+# Ponytail and Codex compatibility
 
-This plugin reads and writes files that Ponytail also owns, and renders the board with Ponytail's own template. Ponytail installs from its main branch and changes often, so check it after each Ponytail update and before each release:
+This plugin reads and writes files that Ponytail also owns, renders the board with Ponytail's own template, and reads the session files and hook input of Codex. All of these change often, so check them after each update of Ponytail or Codex and before each release:
 
 ```sh
 npm run compat
@@ -17,7 +17,14 @@ For every complete Ponytail install (see [How it works](how-it-works.md#paths-an
 | board index | Ponytail's own `navigation` (in `hooks/band/navigation.mjs`) lists the imported session under its project, through the entry the plugin adds to `board-threads.json`, and that entry is still there after Ponytail's own scan (`indexThreads` in `hooks/band/threads.js`), which has dropped an entry without a row: the sign that it still uses this file |
 | lock interop | two processes using Ponytail's `upsertLedger` and two using this plugin's writer add 20 rows each to one ledger: all 80 rows remain and no `*.tmp.*` file is left |
 
-For a Ponytail before 5.4.0, whose header equals ours, the index check is skipped if there is no `hooks/band/threads.js`, and the lock check if there is no `hooks/band/ledger.js`. The temp-file condition catches a writer that leaks temp files; it does not exercise the sweep that removes temp files of a crashed writer, which the tests cover. The check reads the installs and writes only to temp directories it removes. It exits 1 on any `FAIL` or if it ends before the last check, and 0, with a `no Ponytail install found` line, when nothing is installed. It is not part of `npm test`, which must not depend on what this host has installed.
+For a Ponytail before 5.4.0, whose header equals ours, the index check is skipped if there is no `hooks/band/threads.js`, and the lock check if there is no `hooks/band/ledger.js`. The temp-file condition catches a writer that leaks temp files; it does not exercise the sweep that removes temp files of a crashed writer, which the tests cover. The check reads the installs and writes only to temp directories it removes. It exits 1 on any `FAIL` or if it ends before the last check, and 0, with a `no Ponytail install found` or `no Codex found` line, for what is not installed. It is not part of `npm test`, which must not depend on what this host has installed.
+
+Then it runs the installed Codex once in a temporary home, without your login: one prompt that starts a subagent, answered by a model server of the check itself, so it uses no quota. Codex makes its usual requests at startup. On a `FAIL`, everything Codex or the import wrote to its error output follows.
+
+| Check | Passes when |
+|--|--|
+| hooks | Codex installs the plugin, and its `Stop` and `SubagentStop` hooks write the session and its subagent with the right titles, turns, tokens and model |
+| import | `--import` writes the same two rows from the session files alone |
 
 ## What the plugin relies on
 
@@ -28,6 +35,8 @@ When a check fails, these are the places to look:
 - **Row rules:** Ponytail's board drops a row whose `turns`, `agent_minutes` or `tokens_total` is empty or not a number (`taskReader` in `hooks/band/rows.mjs`), so the plugin always writes numbers there. For a row with the level `import` and no test result it shows a dash instead of "not run".
 - **Ledger header:** the first 16 columns of Ponytail's `CSV_HEADER` must stay equal to ours; columns it appends are kept and padded.
 - **Lock:** the shared `.agy-band.lock` in the ledger directory, its `pid:ms:seq` token, its 15-second stale and 5-minute hold rules, and temp files named `<file>.tmp.<pid>.<ms>.<seq>`. Ponytail 5.4.0's `hooks/band/ledger.js` releases the lock by setting its mtime to 1980 instead of deleting it.
+- **Codex hook input:** `transcript_path` and `session_id`, or `agent_transcript_path` and `agent_id` for a subagent, and `turn_id`.
+- **Codex session files:** their names (`rollout-<time>-<session ID>.jsonl`, with `_<file ID>` after going back), and the records `session_meta`, `token_usage_record`, `turn_context`, `token_count`, `task_started`, `task_complete`, `turn_aborted`, `user_message` and `item_completed`.
 - **Install locations:** `plugins/cache/ponytail/ponytail/<version>` under `$CLAUDE_CONFIG_DIR`, `~/.claude` and `$CODEX_HOME`, with the version read from `package.json`.
 
 When the board check fails, `--import` also prints a `templateError` field next to `renderer` saying why the template was not used, and the header of the plain table says it too.
