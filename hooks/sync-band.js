@@ -223,13 +223,14 @@ async function main(args) {
     for (const file of rolloutFiles('rollout-*.jsonl')) {
       try {
         const rollout = await readRollout(file);
-        if (rollout) sessions.set(rollout.id, [...sessions.get(rollout.id) || [], rollout]);
+        if (!rollout) throw new Error('no session with token usage of its own');
+        sessions.set(rollout.id, [...sessions.get(rollout.id) || [], rollout]);
       } catch (error) {
         console.error(`skip ${file}: ${error.message}`);
       }
     }
     console.log(JSON.stringify({ sessions: sessions.size, ...sync([...sessions.values()].map(sessionRow)) }));
-  } else if (!args.length) {
+  } else if (!args.length && !process.stdin.isTTY) {
     let input = '';
     process.stdin.setEncoding('utf8');
     for await (const chunk of process.stdin) input += chunk;

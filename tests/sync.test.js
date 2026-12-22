@@ -249,6 +249,8 @@ test('history import skips unreadable rollout entries and imports valid sessions
     { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 100, output_tokens: 20 } } } },
   ];
   fs.writeFileSync(path.join(sessions, `rollout-${id}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+  // A session that never used a token.
+  fs.writeFileSync(path.join(sessions, 'rollout-00000000-0000-0000-0000-00000000000c.jsonl'), JSON.stringify(records[0]) + '\n');
 
   const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
 
@@ -256,9 +258,10 @@ test('history import skips unreadable rollout entries and imports valid sessions
   const result = JSON.parse(res.stdout);
   assert.equal(result.sessions, 1);
   assert.equal(result.totalTasks, 1);
-  const warnings = res.stderr.trim().split('\n').filter(Boolean);
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /^skip .*rollout-00000000-0000-0000-0000-00000000000a\.jsonl: /);
+  const warnings = res.stderr.trim().split('\n').sort();
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /^skip .*rollout-00000000-0000-0000-0000-00000000000a\.jsonl: EISDIR/);
+  assert.match(warnings[1], /^skip .*rollout-00000000-0000-0000-0000-00000000000c\.jsonl: no session with token usage of its own$/);
   const rows = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'));
   assert.equal(rows.length, 2);
   assert.equal(rows[1][0], 'codex-' + id);
