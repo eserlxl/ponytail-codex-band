@@ -198,9 +198,11 @@ test('withLedgerLock does not reap a lock held by a live process', t => {
   assert.equal(entered, 1);
 
   const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
-  writeLock(deadPid, 60000);
-  enter();
-  assert.equal(entered, 2);
+  for (const ageMs of [60000, -60 * 60 * 1000]) { // The second one died before the clock was set back an hour.
+    writeLock(deadPid, ageMs);
+    enter();
+  }
+  assert.equal(entered, 3);
 });
 
 test('withLedgerLock lets one process replace a stale lock and leaves none behind when it cannot write', t => {
@@ -226,8 +228,10 @@ test('withLedgerLock lets one process replace a stale lock and leaves none behin
   assert.throws(enter, /Timed out waiting for ledger lock/);
   assert.ok(opened.mock.callCount() < 30, 'it waits between two attempts');
   retire(lockPath + '.tmp.1.2.3'); // That process died.
+  const waits = t.mock.method(Atomics, 'wait');
   enter();
   assert.equal(entered, 1);
+  assert.equal(waits.mock.callCount(), 0, 'it takes a lock at once after removing the old one');
   assert.deepEqual(fs.readdirSync(dir), []);
 
   retire(lockPath);

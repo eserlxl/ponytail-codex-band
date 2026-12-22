@@ -116,7 +116,8 @@ function withLedgerLock(ledgerDir, fn, { timeoutMs = defaultLockTimeoutMs() } = 
       return '';
     }
   };
-  const ageMs = file => Date.now() - fs.statSync(file).mtimeMs;
+  // In both directions: after the clock was set back, the lock of a dead process has a date in the future.
+  const ageMs = file => Math.abs(Date.now() - fs.statSync(file).mtimeMs);
   /** Run action while this process alone has the guard file; throws if another one has it. */
   const guarded = (guard, action) => {
     try {
@@ -163,7 +164,8 @@ function withLedgerLock(ledgerDir, fn, { timeoutMs = defaultLockTimeoutMs() } = 
     try {
       removeStaleLock();
     } catch {} // Another process released the lock or is replacing it.
-    Atomics.wait(SLEEP_VIEW, 0, 0, 15);
+    // Ponytail leaves its lock behind as a stale one, so after most of its writes the lock was removed just now.
+    if (fs.lstatSync(lockPath, { throwIfNoEntry: false })) Atomics.wait(SLEEP_VIEW, 0, 0, 15);
   }
 
   try {
