@@ -90,7 +90,7 @@ async function readRollout(file, endingTurn) {
       fork ||= Boolean(p.forked_from_id);
     }
     if (record.type === 'token_usage_record' && p.thread_id === id && validUsage(p.thread_token_usage)) {
-      if (!modern && validUsage(p.usage)) {
+      if (!modern && p.usage) {
         for (const field of ['total_tokens', 'output_tokens']) {
           const before = p.thread_token_usage[field] - p.usage[field];
           // The counter of a fork, or of a file begun by going back, goes on from turns that another file holds. In a session
@@ -119,7 +119,8 @@ async function readRollout(file, endingTurn) {
       durations.set(p.turn_id, p.duration_ms);
     if (!title) title = eventTitle(p);
   }
-  const usage = modern || (!fork && legacy.total_tokens && legacy);
+  // The token_count events of a fork, or of a file begun by going back, start with what another file holds.
+  const usage = modern || (!fork && !meta?.history_base && legacy.total_tokens && legacy);
   if (!usage || !meta?.cwd || !Number.isFinite(started)) return;
   // Without a history_base a fork's file opens with the messages of the session it came from.
   return { id, part, meta, started, model, title: (!fork || meta.history_base) && title, turns: modern ? turns : legacyTurns, durations,

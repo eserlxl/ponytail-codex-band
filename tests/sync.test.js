@@ -290,9 +290,9 @@ test('a session counts what its own rollout files add: after going back, in a fo
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
   const run = (args, input) => execFileSync(process.execPath, ['--no-warnings', script, ...args], { env, input, timeout: 5000, encoding: 'utf8' });
-  const [root, second, third, fork, old, long, none] = ['a1', 'a2', 'a7', 'a3', 'a4', 'a5', 'a6'].map(n => '00000000-0000-0000-0000-0000000000' + n);
+  const [root, second, third, fourth, fork, old, long, none] = ['a1', 'a2', 'a7', 'a8', 'a3', 'a4', 'a5', 'a6'].map(n => '00000000-0000-0000-0000-0000000000' + n);
   const usage = total => ({ total_tokens: total, output_tokens: total / 5 });
-  const spend = (id, turn, total) => ({ type: 'token_usage_record', payload: { thread_id: id, turn_id: turn, usage: usage(100), thread_token_usage: usage(total) } });
+  const spend = (id, turn, total, own = 100) => ({ type: 'token_usage_record', payload: { thread_id: id, turn_id: turn, usage: usage(own), thread_token_usage: usage(total) } });
   const event = payload => ({ type: 'event_msg', payload });
   const count = total => event({ type: 'token_count', info: { total_token_usage: usage(total) } });
   function rollout(folder, hour, name, meta, records) {
@@ -314,13 +314,17 @@ test('a session counts what its own rollout files add: after going back, in a fo
   rollout('archived_sessions', 1, `${root}_${second}`, back, [spend(root, 'r4', 200)]);
   // Then back to the first prompt: that file starts from nothing.
   const last = rollout('sessions', 2, `${root}_${third}`, {}, [...prompt('Edited again', 'gpt-2'), spend(root, 'r5', 100), ended('r5', 2), ...prompt('Last', 'gpt-3'), spend(root, 'r6', 200)]);
+  // Back a third time, and stopped before the first response: Codex has only noted the count of the turns it kept.
+  const stopped = rollout('sessions', 3, `${root}_${fourth}`, back, [count(100)]);
   run([], JSON.stringify({ hook_event_name: 'Stop', session_id: root, transcript_path: last }));
+  run([], JSON.stringify({ hook_event_name: 'Interrupt', session_id: root, transcript_path: stopped }));
   const rootRow = [root, 'First prompt', '6', '3.0', '600', '120', 'Codex · gpt 3'];
   assert.deepEqual(rows(), [rootRow]);
   assert.equal(parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'))[1][1], formatStamp(Date.parse('2026-01-01T00:00:00Z')));
 
   // Two turns in a fork, whose counter goes on from the 300 tokens it inherited; up to 0.3.4 they were in its row too.
-  rollout('sessions', 2, fork, { forked_from_id: root, history_base: { thread_id: root } }, [spend(fork, 'f1', 400), spend(fork, 'f2', 500)]);
+  // Its first response reported no tokens.
+  rollout('sessions', 2, fork, { forked_from_id: root, history_base: { thread_id: root } }, [spend(fork, 'f1', 300, 0), spend(fork, 'f1', 400), spend(fork, 'f2', 500)]);
   fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${fork},,demo,,,2,0.0,500,100,,,,,,,\n`);
   // One turn under a Codex that wrote only token_count events, then one under a newer Codex.
   const start = turn => event({ type: 'task_started', turn_id: turn });
