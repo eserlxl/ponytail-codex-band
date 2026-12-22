@@ -10,6 +10,8 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
+// In a git hook these name the real repository; the test's own repositories must not write to it.
+for (const key of Object.keys(process.env)) if (key.startsWith('GIT_')) delete process.env[key];
 
 test('manifest versions stay in lockstep and scripts/bump-version.sh handles bumps, dry-run, guards, --gate, rollback, and --tag', () => {
   const BUMP_SCRIPT = path.join(PLUGIN_ROOT, 'scripts', 'bump-version.sh');
@@ -348,16 +350,16 @@ fs.renameSync = (source, destination) => {
     assert.equal(git('rev-parse', 'v0.1.1^{commit}'), git('rev-parse', 'HEAD'));
     assert.equal(git('status', '--porcelain'), '');
 
-    // A commit that fails, or a Ctrl-C while git waits, leaves everything as it was, the user's own edits included.
+    // A commit that fails, a Ctrl-C while git waits or a closed terminal leaves everything as it was, the user's own edits included.
     fs.appendFileSync(path.join(tagFx.dir, 'CHANGELOG.md'), 'An edit of the user\n');
     const state = () => ({ files: tagFx.readState(), status: git('status', '--porcelain'), head: git('rev-parse', 'HEAD'), tags: git('tag', '-l') });
     const before = state();
     const hook = path.join(tagFx.dir, '.git', 'hooks', 'pre-commit');
     fs.mkdirSync(path.dirname(hook), { recursive: true });
-    for (const command of ['exit 1', 'kill -INT 0']) {
+    for (const [command, status] of [['exit 1', 1], ['kill -INT 0', 1], ['kill -HUP 0', null]]) {
       fs.writeFileSync(hook, `#!/bin/sh\n${command}\n`, { mode: 0o755 });
       const failed = tagFx.run(['patch', '--tag'], { ...gitEnv, ALLOW_DIRTY: '1' });
-      assert.equal(failed.status, 1, command);
+      assert.equal(failed.status, status, command);
       assert.match(failed.stderr, /git commit failed\); restored all modified files/);
       assert.deepEqual(state(), before, command);
     }
@@ -372,14 +374,27 @@ fs.renameSync = (source, destination) => {
     assert.deepEqual(state().files, before.files);
     git('tag', '-d', 'v0.1.2');
 
-    // The release is committed but the tag cannot be signed: say how to finish it.
+    // The release is committed but the tag cannot be signed, or Ctrl-C ends the signing: say how to finish it.
     git('config', 'tag.gpgSign', 'true');
-    git('config', 'gpg.program', 'false');
-    const untagged = tagFx.run(['patch', '--tag'], { ...gitEnv, ALLOW_DIRTY: '1' });
-    assert.equal(untagged.status, 1);
-    assert.match(untagged.stderr, /"Release 0\.1\.2" is committed but not tagged\. Finish with: git tag -s -m "Release 0\.1\.2" v0\.1\.2$/m);
-    assert.doesNotMatch(untagged.stdout, /git push/);
-    assert.equal(git('log', '-1', '--format=%s'), 'Release 0.1.2');
+    const stopped = path.join(tagFx.dir, '.git', 'gpg.sh');
+    fs.writeFileSync(stopped, '#!/bin/sh\nkill -INT 0\n', { mode: 0o755 });
+    for (const [version, program] of [['0.1.2', 'false'], ['0.1.3', stopped]]) {
+      git('config', 'gpg.program', program);
+      const untagged = tagFx.run(['patch', '--tag'], { ...gitEnv, ALLOW_DIRTY: '1' });
+      assert.equal(untagged.status, 1, untagged.stderr);
+      assert.ok(untagged.stderr.endsWith(`"Release ${version}" is committed but not tagged. Finish with: git tag -s -m "Release ${version}" v${version}\n`), untagged.stderr);
+      assert.doesNotMatch(untagged.stdout, /git push/);
+      assert.equal(git('log', '-1', '--format=%s'), `Release ${version}`);
+    }
+
+    // A Ctrl-C after git has made the commit undoes nothing.
+    git('config', 'tag.gpgSign', 'false');
+    fs.writeFileSync(path.join(path.dirname(hook), 'post-commit'), '#!/bin/sh\nkill -INT 0\n', { mode: 0o755 });
+    const late = tagFx.run(['patch', '--tag'], gitEnv);
+    assert.equal(late.status, 0, late.stderr);
+    assert.equal(JSON.parse(tagFx.readState().pkgRaw).version, '0.1.4');
+    assert.equal(git('describe', '--exact-match'), 'v0.1.4');
+    assert.equal(git('status', '--porcelain'), '');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

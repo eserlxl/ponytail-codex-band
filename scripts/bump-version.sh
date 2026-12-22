@@ -417,10 +417,11 @@ try {
     written.push(targetPath);
   }
   if (tag) {
-    // Ctrl-C, at the signing prompt for example, ends git; this process lives on to restore the files.
-    process.on('SIGINT', () => {});
-    const commit = spawnSync('git', ['-C', root, 'commit', '-q', '-m', `Release ${newVersion}`, '--', ...written], { stdio: 'inherit' });
-    if (commit.status !== 0) throw new Error('git commit failed');
+    // Ctrl-C at the signing prompt or a closed terminal ends git; this process lives on to restore the files.
+    for (const signal of ['SIGINT', 'SIGHUP', 'SIGTERM']) process.on(signal, () => {});
+    const git = (...args) => spawnSync('git', ['-C', root, ...args, '--', ...written], { stdio: 'inherit' }).status;
+    // git can also be stopped after it has made the commit, in a post-commit hook: then there is nothing to restore.
+    if (git('commit', '-q', '-m', `Release ${newVersion}`) !== 0 && git('diff', '--quiet', 'HEAD') !== 0) throw new Error('git commit failed');
   }
 } catch (err) {
   const rollbackErrors = [];
@@ -450,6 +451,8 @@ process.stdout.write(
 JS
 
 if [ -n "$TAG" ] && [ -z "$DRY_RUN" ]; then
+  # The release is committed now: when git is stopped at the signing prompt, go on to the message below.
+  trap : INT HUP TERM
   VERSION="$(node -p 'require(process.argv[1]).version' "$ROOT/package.json")"
   # Sign the tag when the repository signs its commits or tags.
   TAG_MODE=-a
