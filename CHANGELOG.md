@@ -4,6 +4,9 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- `hooks/board.js` carries Ponytail's MIT notice above the five small functions that come from its code. This plugin stays under GPL-3.0-or-later.
+
 ## [0.4.0] - 2026-12-22
 
 To update an install from a clone, run `git pull` in it, then `codex plugin add ponytail-codex-band@ponytail-codex-band`; one from GitHub can update by itself. In both cases, open a new Codex session and trust the plugin's three hooks; until then nothing is recorded. Then run an import once: it corrects old rows and puts earlier subagents under their sessions. The README has the steps under Quick start and Past sessions.

@@ -71,4 +71,4 @@ To release, run `scripts/bump-version.sh <major|minor|patch|X.Y.Z> --gate`: it r
 
 GPL-3.0-or-later: this project is licensed under the GNU General Public License, version 3 or (at your option) any later version. The license text is in the [LICENSE](LICENSE) file.
 
-The board and CSV helpers are adapted from the GPL-3.0-or-later licensed ponytail-agy-band project.
+The board and CSV helpers are adapted from the GPL-3.0-or-later licensed ponytail-agy-band project. Five small functions among them come from [Ponytail](https://github.com/DietrichGebert/ponytail) under the MIT license, whose notice stands above them in [hooks/board.js](hooks/board.js).
