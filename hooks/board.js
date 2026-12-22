@@ -395,15 +395,17 @@ function indexCodexThreads(text, tasks, parents) {
 
 /** Rebuild board.html from the ledgers. The caller holds the ledger lock. */
 function rebuildBoardHtml(ledgerDir, ponytailDir, parents) {
-  // Not a folder, nor the link to nowhere, .#name.csv, that Emacs puts beside a file with unsaved changes.
-  const isFile = file => fs.existsSync(file) && fs.statSync(file).isFile();
-  const csvFiles = fs.readdirSync(ledgerDir).filter(f => f.endsWith('.csv') && isFile(path.join(ledgerDir, f))).sort();
+  // Not a folder, nor the link to nowhere, .#name.csv, that Emacs puts beside a file with unsaved changes. A linked ledger
+  // out of reach stops the rebuild with the reason: a page without its rows would look complete.
+  const isFile = file => fs.statSync(file, { throwIfNoEntry: false })?.isFile();
+  const ledgers = fs.readdirSync(ledgerDir).filter(f => f.endsWith('.csv')).sort()
+    .map(f => path.join(ledgerDir, f)).filter(isFile).map(file => fs.readFileSync(file, 'utf8'));
   const boardFile = path.join(ledgerDir, 'board.html');
   const indexFile = path.join(ledgerDir, 'board-threads.json');
 
   try {
     const board = loadPonytailBoardModule(ponytailDir);
-    const tasks = csvFiles.flatMap(f => board.tasksFrom(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
+    const tasks = ledgers.flatMap(text => board.tasksFrom(text));
     let text = '';
     try { text = fs.readFileSync(indexFile, 'utf8'); } catch {}
     const { index, sound } = indexCodexThreads(text, tasks, parents);
@@ -419,7 +421,7 @@ function rebuildBoardHtml(ledgerDir, ponytailDir, parents) {
     if (error.unwritten) throw error; // A full disk is no fault of the template: no plain table for that.
     // Say why Ponytail's template was not used; a silent fallback hid two Ponytail 5.4.0 breaks.
     const templateError = ponytailDir ? error.message : 'no Ponytail install found';
-    const tasks = csvFiles.flatMap(f => tasksFromLocal(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
+    const tasks = ledgers.flatMap(text => tasksFromLocal(text));
     writeAtomic(boardFile, renderStandaloneBoardHtml(tasks, ponytailDir && templateError));
     return { boardFile, totalTasks: tasks.length, renderer: 'standalone', templateError };
   }

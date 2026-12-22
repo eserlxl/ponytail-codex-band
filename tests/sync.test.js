@@ -162,6 +162,14 @@ test('history import writes the standalone board over any page when no Ponytail 
   const alone = importBoard('alone', '', { HOME: dir, CLAUDE_CONFIG_DIR: '', PONYTAIL_PLUGIN_DIR: '' });
   assert.deepEqual([alone.templateError, ...showBoard(alone.html)], ['no Ponytail install found', '1 task(s)', row]);
 
+  // A linked ledger out of reach is not left out in silence.
+  const bandDir = path.join(dir, 'alone');
+  fs.symlinkSync('circle.csv', path.join(bandDir, 'circle.csv'));
+  fs.writeFileSync(path.join(bandDir, 'board.html'), 'OLD-PAGE');
+  const { status, stderr } = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env: { ...env, PONYTAIL_BAND_DIR: bandDir }, timeout: 5000, encoding: 'utf8' });
+  assert.deepEqual([status, fs.readFileSync(path.join(bandDir, 'board.html'), 'utf8')], [1, 'OLD-PAGE']);
+  assert.match(stderr, /ELOOP.*circle\.csv/);
+
   // A page Ponytail 5.4.0 rendered needs fields that only its template fills in: with fresh rows alone it lists none.
   const ponytail = importBoard('ponytail', `<html><body>OLD-PAGE${dataBlock}</body></html>`);
   assert.equal(ponytail.renderer, 'standalone');
