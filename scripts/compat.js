@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Checks this plugin against every installed Ponytail and the installed Codex: run after each update of either and before each
-// release. It only reads the installs; everything it writes goes to temp dirs it removes.
+// Checks this plugin against every installed Ponytail and the installed Codex: run after each update of either; the release
+// script's --gate runs it too. It only reads the installs; everything it writes goes to temp dirs it removes.
 'use strict';
 
 const fs = require('fs');

@@ -62,7 +62,7 @@ npm test
 npm run compat   # against the installed Ponytail and Codex; after each update of either
 ```
 
-Before a release, run `npm run compat`. To release, run `scripts/bump-version.sh <major|minor|patch|X.Y.Z> --gate`: it runs the tests, then moves the `[Unreleased]` notes in [CHANGELOG.md](CHANGELOG.md) under the new version and updates `.codex-plugin/plugin.json` and `package.json`. With `--tag` it also commits those three files as `Release X.Y.Z` and creates the annotated tag `vX.Y.Z` (signed when the repository signs commits); it never pushes. `--dry-run` previews the change.
+To release, run `scripts/bump-version.sh <major|minor|patch|X.Y.Z> --gate`: it runs both, then moves the `[Unreleased]` notes in [CHANGELOG.md](CHANGELOG.md) under the new version and updates `.codex-plugin/plugin.json` and `package.json`. With `--tag` it also commits those three files as `Release X.Y.Z` and creates the annotated tag `vX.Y.Z` (signed when the repository signs commits); it never pushes. `--dry-run` previews the change.
 
 ## License
 

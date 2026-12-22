@@ -1,6 +1,6 @@
 # Ponytail and Codex compatibility
 
-This plugin reads and writes files that Ponytail also owns, renders the board with Ponytail's own template, and reads the session files and hook input of Codex. All of these change often, so check them after each update of Ponytail or Codex and before each release:
+This plugin reads and writes files that Ponytail also owns, renders the board with Ponytail's own template, and reads the session files and hook input of Codex. All of these change often, so check them after each update of Ponytail or Codex; `scripts/bump-version.sh --gate` also does it before a release:
 
 ```sh
 npm run compat

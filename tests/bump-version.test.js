@@ -32,6 +32,7 @@ test('manifest versions stay in lockstep and scripts/bump-version.sh handles bum
     pluginVersion = '0.1.0',
     pkgVersion = '0.1.0',
     testScript = 'node -e "process.exit(0)"',
+    compatScript = 'node -e "process.exit(0)"',
     changelog = [
       '# Changelog',
       '',
@@ -60,7 +61,7 @@ test('manifest versions stay in lockstep and scripts/bump-version.sh handles bum
     );
     fs.writeFileSync(
       path.join(dir, 'package.json'),
-      JSON.stringify({ name: 'demo', version: pkgVersion, scripts: { test: testScript } }, null, 2) + '\n',
+      JSON.stringify({ name: 'demo', version: pkgVersion, scripts: { test: testScript, compat: compatScript } }, null, 2) + '\n',
       'utf8',
     );
     if (Buffer.isBuffer(changelog)) {
@@ -264,13 +265,15 @@ test('manifest versions stay in lockstep and scripts/bump-version.sh handles bum
     assert.equal(JSON.parse(gitFx.readState().pluginRaw).version, '0.1.1');
     assert.equal(JSON.parse(gitFx.readState().pkgRaw).version, '0.1.1');
 
-    // 5. --gate preflight blocks failing tests and allows passing tests.
-    const failGateFx = makeFixture({ testScript: 'node -e "process.exit(1)"' });
-    const beforeFailGate = failGateFx.readState();
-    const failGateRes = failGateFx.run(['patch', '--gate']);
-    assert.equal(failGateRes.status, 1);
-    assert.match(failGateRes.stderr, /gate failed/);
-    assert.equal(failGateFx.readState().pluginRaw, beforeFailGate.pluginRaw);
+    // 5. --gate stops the bump when the tests or the compatibility check fail, and allows it when both pass.
+    for (const failing of ['testScript', 'compatScript']) {
+      const failGateFx = makeFixture({ [failing]: 'node -e "process.exit(1)"' });
+      const beforeFailGate = failGateFx.readState();
+      const failGateRes = failGateFx.run(['patch', '--gate']);
+      assert.equal(failGateRes.status, 1);
+      assert.match(failGateRes.stderr, /gate failed/);
+      assert.equal(failGateFx.readState().pluginRaw, beforeFailGate.pluginRaw);
+    }
 
     const passGateFx = makeFixture({ testScript: 'node -e "process.exit(0)"' });
     const passGateRes = passGateFx.run(['patch', '--gate', '-m', 'Gated bump']);

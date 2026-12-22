@@ -87,8 +87,8 @@ if [ -n "$TAG" ] && [ "$(git -C "$ROOT" rev-parse --is-inside-work-tree 2>/dev/n
 fi
 
 if [ -n "$GATE" ]; then
-  if ! (cd "$ROOT" && npm test); then
-    echo "bump-version: gate failed (npm test) — refusing to bump" >&2
+  if ! (cd "$ROOT" && npm test && npm run compat); then
+    echo "bump-version: gate failed (npm test or npm run compat) — refusing to bump" >&2
     exit 1
   fi
 fi
