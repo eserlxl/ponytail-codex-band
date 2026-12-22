@@ -147,7 +147,7 @@ async function checkInstall(name, dir) {
 
 /** One turn with a subagent in the installed Codex, answered by a model server of our own: its hooks and an import must record both. */
 async function checkCodex() {
-  const { error, stdout } = spawnSync('codex', ['--version'], { encoding: 'utf8' });
+  const { error, stdout } = spawnSync('codex', ['--version'], { encoding: 'utf8', timeout: 60000 });
   if (error?.code === 'ENOENT') return console.log('no Codex found');
   const name = stdout?.trim() || 'codex';
   await withTemp(async tmp => {
@@ -172,6 +172,7 @@ async function checkCodex() {
         .map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''));
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    server.unref(); // An error before close() would leave it open and keep this process alive for good.
     fs.writeFileSync(path.join(home, 'config.toml'), `model = "gpt-5.2"
 model_provider = "compat"
 [model_providers.compat]
@@ -222,6 +223,8 @@ async function main() {
   process.exitCode = results.includes(false) ? 1 : 0;
 }
 
+// Node runs the 'exit' handlers, which remove the temp folders, only if the process is not ended by the signal itself.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 main().catch(error => {
   console.error(error.stack || error.message);
   process.exitCode = 1;

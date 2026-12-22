@@ -38,6 +38,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - A forked session's row holds only what the fork itself used. Before, it also included every token of the session it was forked from: a session, a fork of it and a fork of that fork that used 700 tokens together were recorded as 400, 500 and 600. The next `--import` corrects such a row if its session file still exists.
 - A session keeps counting after you go back to an earlier prompt. Codex continues it in a second file, which was skipped, so all later turns were missing.
 - A session that began under a Codex version without per-response usage records and went on under a newer one counts all of its turns; before, only the newer ones.
+- `npm run compat` also removes its temporary folders when Ctrl-C stops it.
 - The board is also rebuilt while Emacs holds unsaved changes to a ledger. Its marker file made every sync and import stop after the ledgers were written.
 
 ## [0.3.4] - 2026-12-15

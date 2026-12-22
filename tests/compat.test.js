@@ -79,6 +79,14 @@ printf '%s\\n' key ',,,Codex · compat_child,,1,0.1,41,9,,,,,,,Codex · gpt 5.2'
   }));
 });
 
+test('compat ends and leaves nothing behind when Codex cannot start or a signal stops it', { timeout: 15000 }, async t => {
+  const broken = await runCompat(t, CSV_HEADER, { codex: '\n' });
+  assert.match(broken.stdout, /^FAIL codex checks stopped: spawn ENOEXEC$/m);
+  const stopped = await Promise.all(['INT', 'TERM', 'HUP'].map(signal =>
+    runCompat(t, CSV_HEADER, { codex: `#!/bin/sh\n[ "$1" = --version ] || kill -${signal} $PPID\n` })));
+  for (const { status, left } of [broken, ...stopped]) assert.deepEqual([status, left], [1, []]);
+});
+
 test('compat checks that the board lists a Codex session and that Ponytail keeps its index entry', async t => {
   const board = `export function tasksFrom(text: string) { return text.trim().split('\\n').slice(1).map(l => l.split(',')).map(r => ({ key: r[0], project: r[2] })) }
 export function boardHtml(tasks: { key: string }[], now: number, metadata: string): string {
