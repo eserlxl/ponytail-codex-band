@@ -4,6 +4,8 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+After the update, open a new Codex session and trust the plugin's three hooks again; until then nothing is recorded. Then run an import once: it corrects the duration of old rows. The README has the steps under Quick start and Past sessions.
+
 ### Changed
 - `hooks/board.js` carries Ponytail's MIT notice above the five small functions that come from its code. This plugin stays under GPL-3.0-or-later.
 - The duration leaves out a pause of more than 30 minutes inside a turn, as Ponytail's import and ponytail-agy-band do, and the wait for your answer to a question. Before, an approval that waited overnight counted as hours of work. The session's next turn or an `--import` corrects a row whose session file still exists.
