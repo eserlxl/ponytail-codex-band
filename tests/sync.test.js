@@ -913,6 +913,20 @@ test('history import titles a session by its own prompt, a subagent by its task,
   assert.equal(byKey.get(`codex-${guardianId}`)[nameCol], 'Codex · guardian 00000027');
   assert.equal(byKey.get(`codex-${reviewId}`)[nameCol], 'Review the parser');
   assert.equal(byKey.get(`codex-${compactId}`)[nameCol], 'Codex · compact 00000029');
+
+  // The last name of a session in Codex goes before its prompt, but not the one a fork took over from its parent.
+  const named = (id, name) => JSON.stringify({ id, thread_name: name, updated_at: '2026-01-01T00:00:00Z' }) + '\n';
+  fs.writeFileSync(path.join(dir, 'session_index.jsonl'), named(simpleId, 'Parser') + '{"id":\n' + named(simpleId, ' Parser\n cleanup ') +
+    named(multiId, '') + named(laterForkId, 'Parser cleanup') + named(emptyForkId, 'Second try'));
+  const titles = (...ids) => {
+    const rows = new Map(parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8')).map(row => [row[0], row[nameCol]]));
+    return ids.map(id => rows.get(`codex-${id}`));
+  };
+  const input = JSON.stringify({ session_id: simpleId, transcript_path: path.join(dir, 'sessions', `rollout-${simpleId}.jsonl`) });
+  spawnSync(process.execPath, ['--no-warnings', script], { env, input, timeout: 5000 });
+  assert.deepEqual(titles(simpleId, emptyForkId), ['Parser cleanup', 'Start over']);
+  spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000 });
+  assert.deepEqual(titles(simpleId, multiId, laterForkId, emptyForkId), ['Parser cleanup', byKey.get(`codex-${multiId}`)[nameCol], 'Try another way', 'Second try']);
 });
 
 test('writeAtomic keeps the permissions of the file it replaces', t => {

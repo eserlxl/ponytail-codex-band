@@ -60,6 +60,20 @@ function eventTitle(p) {
   return raw ? Array.from(raw.replace(/^[^]*?## My request for Codex:/, '').trim().replace(/\s+/g, ' ')).slice(0, 100).join('') : '';
 }
 
+/** The names of sessions in Codex, by ID. Each naming adds a line to this file, so the last one counts. */
+function givenNames() {
+  const names = new Map();
+  let text = '';
+  try { text = fs.readFileSync(path.join(codexHome, 'session_index.jsonl'), 'utf8'); } catch {} // Missing until a session gets a name.
+  for (const line of text.split('\n')) {
+    try {
+      const { id, thread_name: message } = JSON.parse(line);
+      names.set(id, eventTitle({ type: 'user_message', message }));
+    } catch {}
+  }
+  return names;
+}
+
 /** The name of a session without a prompt: a subagent's task ("spec_review"), else the ID, after an internal agent's kind ("guardian"). */
 function sessionName({ id, agent_path: agentPath, source }) {
   if (agentPath?.startsWith('/root/')) return agentPath.slice('/root/'.length);
@@ -159,7 +173,7 @@ async function readRollout(file, endingTurn) {
 }
 
 /** The ledger row of one session: its files added up, each once, from the copy with the most tokens. */
-function sessionRow(rollouts) {
+function sessionRow(rollouts, names) {
   const copies = new Map();
   for (const r of rollouts) if (!(copies.get(r.part)?.total >= r.total)) copies.set(r.part, r);
   const files = [...copies.values()].sort((a, b) => a.started - b.started);
@@ -170,7 +184,8 @@ function sessionRow(rollouts) {
   const turns = new Set(files.flatMap(f => [...f.turns]));
   const durations = new Map(files.flatMap(f => [...f.durations]));
   const row = [`codex-${id}`, formatStamp(started), path.basename(meta.cwd) || 'codex',
-    files.find(f => f.title)?.title || `Codex · ${sessionName(meta)}`,
+    // Codex gives a fork the name of its parent, which would show the same title twice.
+    (names.get(id) !== names.get(meta.forked_from_id) && names.get(id)) || files.find(f => f.title)?.title || `Codex · ${sessionName(meta)}`,
     // Ponytail 5.4.0's board drops a row whose turns or agent_minutes is empty, so none is ever left empty.
     '', turns.size, (sum([...turns].map(t => durations.get(t) || 0)) / 60000).toFixed(1),
     // The level "import" is Ponytail's mark for a row without test data; without it the board says that no tests were run.
@@ -241,7 +256,8 @@ async function main(args) {
         console.error(`skip ${file}: ${error.message}`);
       }
     }
-    const rows = [...sessions.values()].map(sessionRow);
+    const names = givenNames();
+    const rows = [...sessions.values()].map(rollouts => sessionRow(rollouts, names));
     for (const row of rows) if (!row[7]) console.error(`skip ${row[0]}: no token usage of its own`);
     console.log(JSON.stringify({ sessions: rows.filter(row => row[7]).length, ...sync(rows) }));
   } else if (!args.length && !process.stdin.isTTY) {
@@ -256,7 +272,7 @@ async function main(args) {
     const rollouts = [];
     for (const file of new Set([transcript, ...(later ? rolloutFiles(`rollout-*-${id}*.jsonl`) : [])]))
       rollouts.push(await readRollout(file, hook.turn_id));
-    if (rollouts.some(rollout => rollout?.total)) sync([sessionRow(rollouts.filter(Boolean))]);
+    if (rollouts.some(rollout => rollout?.total)) sync([sessionRow(rollouts.filter(Boolean), givenNames())]);
   } else if (args.length === 1 && args[0] === '--help') {
     console.log('node hooks/sync-band.js --import   Import local Codex history into Ponytail Band');
   } else throw new Error('Expected --import, --help or a hook event on stdin');

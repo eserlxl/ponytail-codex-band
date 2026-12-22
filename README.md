@@ -39,7 +39,7 @@ The board is written to `~/.config/ponytail/band/board.html`; [How it works](doc
 
 ## Privacy
 
-The CSV and HTML stay local. If the record has one, up to the first 100 characters of the first user message are written to the board as the task title. Existing Claude and Antigravity records are kept.
+The CSV and HTML stay local. The task title on the board is the session's name in Codex, if it has one, or up to the first 100 characters of its first user message. Existing Claude and Antigravity records are kept.
 
 ## Documentation
 

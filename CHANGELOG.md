@@ -13,6 +13,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 ### Changed
 - The README installs the plugin from GitHub, with the clone as the alternative, and says that Codex stops running the hooks after every plugin update until you trust them again. The import skill asks to run outside Codex's sandbox, where it could not write the ledger.
 - When Ponytail's template cannot be used, the plugin always writes its own plain table. Before, it put the new rows into the page Ponytail had rendered; a Ponytail 5.4.0 page then lost all projects and threads, Claude's included.
+- A session with a name in Codex is titled by it; before, by its first prompt. A new name shows after the session's next turn or the next `--import`.
 - A subagent with a task name is titled by it, such as `Codex · spec_review`; before, it showed only its ID. An approval review that Codex runs on its own is titled by its kind and ID, such as `Codex · guardian 1a2b3c4d`; before, it showed the instructions Codex wrote for it. A fork whose file holds only its own messages is titled by its first prompt. A prompt sent from the IDE extension is titled by the request itself instead of the context block in front of it.
 - `npm run compat` also fails if a Ponytail no longer waits for the shared lock. Before, it noticed that only when a row happened to get lost.
 - `bump-version.sh --gate` runs `npm run compat` after the tests.
