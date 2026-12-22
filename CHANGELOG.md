@@ -4,6 +4,10 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Codex sessions appear under their projects on Ponytail 5.4.0's board, with each subagent under the session that started it. Before, all of them were under "Unassigned", so "All projects" and the project pages left them out. The plugin adds an entry for each Codex session to Ponytail's `board-threads.json`, if that file exists.
+- `npm run compat` checks that the board lists a Codex session under its project and that Ponytail's own scan keeps the entry.
+
 ### Changed
 - A subagent is titled by its task name, such as `Codex · spec_review`, and Codex's internal agents by their kind and ID, such as `Codex · guardian 1a2b3c4d`; before, both showed only the ID. A fork whose file holds only its own messages is titled by its first prompt. A prompt sent from the IDE extension is titled by the request itself instead of the context block in front of it.
 

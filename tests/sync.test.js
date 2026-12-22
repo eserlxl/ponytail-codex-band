@@ -385,7 +385,7 @@ test('history import keeps a ledger header that Ponytail extended and pads its r
   assert.equal(fs.readFileSync(ledger, 'utf8'), 'key,other\nx,y\n');
 });
 
-test('history import loads a Ponytail 5.4.0-style board with .mjs imports and passes board-threads.json', t => {
+test('history import loads a Ponytail 5.4.0-style board with .mjs imports and indexes Codex sessions for it', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const pluginDir = path.join(dir, 'ponytail');
@@ -408,21 +408,51 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
   const ledgerDir = path.join(dir, 'band');
   fs.mkdirSync(ledgerDir);
   fs.writeFileSync(path.join(ledgerDir, 'demo.csv'), CSV_HEADER + '\nclaude-1,2026-01-01 00:00,demo\n');
-  fs.writeFileSync(path.join(ledgerDir, 'board-threads.json'), '{"meta":1}');
+  const index = path.join(ledgerDir, 'board-threads.json');
+  const claude = '{"claude-1":{"kind":"chat","title":"Kept"}';
+  fs.writeFileSync(index, claude + ',"codex-00000000-0000-0000-0000":{"kind":"chat","title":"Kept"}}', { mode: 0o600 });
   const id = '00000000-0000-0000-0000-0000000000c1';
-  const records = [
-    { type: 'session_meta', payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } },
-    { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 100, output_tokens: 10 } } } },
-  ];
+  // Ponytail reads trailing digits of a key as a start time, so this one is looked up without its last group.
+  const child = '00000000-0000-0000-0000-000000000002';
   fs.mkdirSync(path.join(dir, 'sessions'));
-  fs.writeFileSync(path.join(dir, 'sessions', `rollout-${id}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+  for (const [key, extra] of [[id, {}], [child, { parent_thread_id: id }]]) {
+    const records = [
+      { type: 'session_meta', payload: { id: key, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z', ...extra } },
+      { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 100, output_tokens: 10 } } } },
+    ];
+    fs.writeFileSync(path.join(dir, 'sessions', `rollout-${key}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+  }
   const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: ledgerDir, PONYTAIL_PLUGIN_DIR: pluginDir };
+  const run = (args, input) => spawnSync(process.execPath, ['--no-warnings', script, ...args], { env, input, timeout: 5000, encoding: 'utf8' });
+  function importBoard(metadata) {
+    const res = run(['--import']);
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(JSON.parse(res.stdout).renderer, 'ponytail');
+    assert.equal(fs.readFileSync(path.join(ledgerDir, 'board.html'), 'utf8'), `L:3:claude-1|codex-${child}|codex-${id}:${metadata}`);
+  }
 
-  const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
+  // Ponytail 5.4.0's board lists a row under its project only through this index, so Codex sessions get entries.
+  const codex = title => `"codex-00000000-0000-0000-0000":{"kind":"child",${title}"parent":"codex-${id}"},"codex-${id}":{"kind":"chat"}}`;
+  const indexed = `${claude},${codex('"title":"Kept",')}`;
+  importBoard(indexed);
+  assert.equal(fs.readFileSync(index, 'utf8'), indexed);
+  assert.equal(fs.statSync(index).mode & 0o777, 0o600);
+  // The parent's own hook knows nothing of its subagents: their entries stay, and so does the file.
+  const { ino } = fs.statSync(index);
+  const hook = run([], JSON.stringify({ hook_event_name: 'Stop', session_id: id, transcript_path: path.join(dir, 'sessions', `rollout-${id}.jsonl`) }));
+  assert.equal(hook.status, 0, hook.stderr);
+  assert.equal(fs.readFileSync(index, 'utf8'), indexed);
+  assert.equal(fs.statSync(index).ino, ino);
 
-  assert.equal(res.status, 0, res.stderr);
-  assert.equal(JSON.parse(res.stdout).renderer, 'ponytail');
-  assert.equal(fs.readFileSync(path.join(ledgerDir, 'board.html'), 'utf8'), `L:2:claude-1|codex-${id}:{"meta":1}`);
+  // Ponytail scans the Claude history only while the file is missing, and rebuilds a damaged one itself.
+  for (const damaged of ['{"claude-1":', 'null', '[]']) {
+    fs.writeFileSync(index, damaged);
+    importBoard(damaged);
+    assert.equal(fs.readFileSync(index, 'utf8'), damaged);
+  }
+  fs.rmSync(index);
+  importBoard(`{${codex('')}`);
+  assert.equal(fs.existsSync(index), false);
 });
 
 test('history import uses the newest complete Ponytail across both caches, Claude Code on ties, and honors the override', t => {

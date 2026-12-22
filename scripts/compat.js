@@ -54,6 +54,7 @@ function ponytailHeader(dir) {
 async function checkInstall({ dir, version }) {
   const name = `ponytail ${version} (${dir.replace(os.homedir(), '~')})`;
   const ledgerJs = path.join(dir, 'hooks', 'band', 'ledger.js');
+  const threadsJs = path.join(dir, 'hooks', 'band', 'threads.js');
 
   // a) The board template compiles in our loader and renders an import.
   let board;
@@ -69,9 +70,11 @@ async function checkInstall({ dir, version }) {
   if (!header || (header !== CSV_HEADER && !header.startsWith(CSV_HEADER + ','))) {
     report(name, 'ledger header', false, `Ponytail writes "${header}", ours is "${CSV_HEADER}"`);
   } else {
-    await withTemp(tmp => {
+    await withTemp(async tmp => {
       const ledgerDir = path.join(tmp, 'band');
       fs.mkdirSync(ledgerDir);
+      const index = path.join(ledgerDir, 'board-threads.json');
+      fs.writeFileSync(index, '{}');
       const file = path.join(ledgerDir, 'compat.csv');
       const width = header.split(',').length;
       const claude = ['compat-claude', '2026-01-01 00:00', 'compat', 'Claude row', '0.5', '1', '1.0', '10', '5'];
@@ -96,6 +99,14 @@ async function checkInstall({ dir, version }) {
       const kept = parseCsvLocal(text)[0].join(',') === header;
       const ok = kept && keys.includes('compat-claude') && keys.includes(`codex-${id}`);
       report(name, 'ledger header and rows', ok, ok ? '' : board ? `header kept: ${kept}, rows on Ponytail's board: ${keys.join(' ') || 'none'}` : 'board template unavailable to read the rows');
+
+      // The board lists our session under its project, and Ponytail's own scan keeps the index entry that puts it there.
+      if (!fs.existsSync(threadsJs)) return console.log(`SKIP ${name} board index: no hooks/band/threads.js (Ponytail before 5.4.0)`);
+      const data = /id="board-data">([^]*?)<\/script>/.exec(fs.readFileSync(out.boardFile, 'utf8'));
+      const listed = data && JSON.parse(data[1]).tasks.find(t => t.key === `codex-${id}`)?.kind;
+      await require(threadsJs).indexThreads(ledgerDir, path.join(tmp, 'projects'));
+      const entry = JSON.parse(fs.readFileSync(index, 'utf8'))[`codex-${id}`]?.kind;
+      report(name, 'board index', listed === 'chat' && entry === 'chat', `session on the board: ${listed}, after Ponytail's scan: ${entry}`);
     });
   }
 

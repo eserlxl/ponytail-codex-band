@@ -135,7 +135,8 @@ function sessionRow(rollouts) {
     '', turns.size, (sum([...turns].map(t => durations.get(t) || 0)) / 60000).toFixed(1),
     sum(files.map(f => f.total)), sum(files.map(f => f.output)), '', '', '', '', '', '',
     model ? 'Codex · ' + model.replaceAll('-', ' ') : 'Codex'];
-  return Object.assign(row, { inherited });
+  // Not ledger columns: sync() and the board's index use them.
+  return Object.assign(row, { inherited, parent: meta.parent_thread_id && `codex-${meta.parent_thread_id}` });
 }
 
 /** Every rollout file whose name matches, from the active and the archived sessions. */
@@ -178,7 +179,7 @@ function sync(rows) {
         if (attempt === 5) throw new Error('Ledger kept changing during the write: ' + file);
       }
     }
-    return rebuildBoardHtml(dir, installedPonytail());
+    return rebuildBoardHtml(dir, installedPonytail(), new Map(rows.map(row => [row[0], row.parent])));
   });
 }
 

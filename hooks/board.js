@@ -410,7 +410,31 @@ function renderStandaloneBoardHtml(payload) {
 `;
 }
 
-function rebuildBoardHtml(ledgerDir, ponytailDir) {
+/**
+ * Give every Codex row an entry in Ponytail's thread index and return the index text: Ponytail 5.4.0's board lists a row
+ * under its project only if it has one. `parents` maps a subagent's key to the key of the session that started it.
+ */
+function indexCodexThreads(file, tasks, parents) {
+  let text = '';
+  try { text = fs.readFileSync(file, 'utf8'); } catch {}
+  let index;
+  try { index = JSON.parse(text || '{}'); } catch {}
+  if (!index) return text;
+  // Ponytail takes trailing digits of a key for a start time and looks the row up without them.
+  const threadId = key => key.replace(/-\d+$/, '');
+  for (const { key } of tasks) {
+    if (!key?.startsWith('codex-')) continue;
+    const parent = parents?.get(key);
+    if (parent) index[threadId(key)] = { ...index[threadId(key)], kind: 'child', parent: threadId(parent) };
+    else index[threadId(key)] ??= { kind: 'chat' };
+  }
+  const updated = JSON.stringify(index);
+  // Never create the file: Ponytail indexes the Claude history only while it is missing.
+  if (text && updated !== text) writeAtomic(file, updated);
+  return updated;
+}
+
+function rebuildBoardHtml(ledgerDir, ponytailDir, parents) {
   return withLedgerLock(ledgerDir, () => {
     const csvFiles = fs.readdirSync(ledgerDir).filter(f => f.endsWith('.csv')).sort();
     const boardFile = path.join(ledgerDir, 'board.html');
@@ -418,12 +442,8 @@ function rebuildBoardHtml(ledgerDir, ponytailDir) {
     try {
       const board = loadPonytailBoardModule(ponytailDir);
       const tasks = csvFiles.flatMap(f => board.tasksFrom(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
-      // Ponytail 5.4.0 places chats in projects from this index; older boards ignore the argument.
-      let metadata = '';
-      try {
-        metadata = fs.readFileSync(path.join(ledgerDir, 'board-threads.json'), 'utf8');
-      } catch {}
-      const html = board.boardHtml(tasks, Date.now(), metadata);
+      // Boards before Ponytail 5.4.0 ignore the index.
+      const html = board.boardHtml(tasks, Date.now(), indexCodexThreads(path.join(ledgerDir, 'board-threads.json'), tasks, parents));
       writeAtomic(boardFile, html);
       return { boardFile, totalTasks: tasks.length, renderer: 'ponytail' };
     } catch (error) {

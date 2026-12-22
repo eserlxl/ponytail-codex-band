@@ -14,16 +14,17 @@ For every complete Ponytail install the plugin would use (see [How it works](how
 |--|--|
 | board template loads | the loader compiles Ponytail's `hooks/band/board.ts` with its imports, and an import renders with renderer `ponytail` |
 | ledger header and rows | Ponytail's `CSV_HEADER` (in `hooks/band/metrics.ts`) equals ours or extends it with more columns; in one ledger, a row from Ponytail's writer and a row from `--import` both stay, the header is kept, and Ponytail's own `tasksFrom` reads both back |
+| board index | the board shows the imported session under its project through the entry the plugin adds to `board-threads.json`, and that entry is still there after Ponytail's own scan (`indexThreads` in `hooks/band/threads.js`) |
 | lock interop | two processes using Ponytail's `upsertLedger` and two using this plugin's writer add 20 rows each to one ledger: all 80 rows remain and no `*.tmp.*` file is left |
 
-The lock check is skipped for an install without `hooks/band/ledger.js` (Ponytail before 5.4.0). The temp-file condition catches a writer that leaks temp files; it does not exercise the sweep that removes temp files of a crashed writer, which the tests cover. The check reads the installs and writes only to temp directories it removes. It exits 1 on any `FAIL` and 0, with a `no Ponytail install found` line, when nothing is installed. It is not part of `npm test`, which must not depend on what this host has installed.
+The index check is skipped for an install without `hooks/band/threads.js`, and the lock check for one without `hooks/band/ledger.js` (Ponytail before 5.4.0). The temp-file condition catches a writer that leaks temp files; it does not exercise the sweep that removes temp files of a crashed writer, which the tests cover. The check reads the installs and writes only to temp directories it removes. It exits 1 on any `FAIL` and 0, with a `no Ponytail install found` line, when nothing is installed. It is not part of `npm test`, which must not depend on what this host has installed.
 
 ## What the plugin relies on
 
 When a check fails, these are the places to look:
 
 - **Board template:** `hooks/band/board.ts` and `hooks/band/logo.ts`, compiled with Node's `stripTypeScriptTypes` in a `vm` sandbox. The loader rewrites `import { ... } from './x'` and `'./x.mjs'` (an extensionless import is a `.ts` file in `hooks/band`), `export { ... }` lists, `export const` and `export function`. A new syntax form in those files (a default export, a namespace import, an import from another directory) needs a loader change. It calls `tasksFrom(text)` and `boardHtml(tasks, now, metadata)`.
-- **Board index:** `board-threads.json` in the ledger directory, passed as `metadata`. Ponytail writes it; the plugin only reads it.
+- **Board index:** `board-threads.json` in the ledger directory, passed as `metadata`: one object with an entry per session, `{"kind":"chat"}` or `{"kind":"child","parent":"<entry>"}`, under the row's key without trailing digits. The board lists a row under its project only if its entry is a `chat`, or a `child` whose parents end in one (`hooks/band/navigation.mjs`). Ponytail creates and rebuilds the file and keeps entries of other writers as long as their row exists; the plugin adds the `codex-` entries to an existing file, under the shared lock.
 - **Row rules:** Ponytail's board drops a row whose `turns`, `agent_minutes` or `tokens_total` is empty or not a number (`taskReader` in `hooks/band/rows.mjs`), so the plugin always writes numbers there.
 - **Ledger header:** the first 16 columns of Ponytail's `CSV_HEADER` must stay equal to ours; columns it appends are kept and padded.
 - **Lock:** the shared `.agy-band.lock` in the ledger directory, its `pid:ms:seq` token, its 15-second stale and 5-minute hold rules, and temp files named `<file>.tmp.<pid>.<ms>.<seq>`. Ponytail 5.4.0's `hooks/band/ledger.js` releases the lock by setting its mtime to 1980 instead of deleting it.
