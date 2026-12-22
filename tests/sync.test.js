@@ -31,10 +31,10 @@ test('Stop and history import share idempotent session rows and preserve foreign
   const file = rollout('sessions', id, [meta(id), legacy, legacy]);
   rollout('archived_sessions', child, [meta(child), meta(id), legacy, modern, modern]);
   const ledger = path.join(dir,'demo.csv');
-  const foreign = ['claude-key','','demo','older, task','','','','500','','','','','','','',''];
+  const foreign = ['claude-key','','demo','older, "two-line"\ntask','','','','500','','','','','','','',''];
   // Old writers left a bare carriage return in a title unquoted; it does not end the row.
   const old = ['claude-old','','demo','fix the\rbug','1.25','3','4.0','1000','100','','','','','','','Claude'];
-  fs.writeFileSync(ledger, CSV_HEADER + '\n' + foreign.join(',').replace('older, task','"older, task"') + '\n' + old.join(',') + '\r\n');
+  fs.writeFileSync(ledger, CSV_HEADER + '\n' + foreign.join(',').replace(/older[^]*task/, '"older, ""two-line""\ntask"') + '\n' + old.join(',') + '\r\n');
   run([], JSON.stringify({ hook_event_name: 'Stop', session_id: id, transcript_path: file }));
   assert.equal(parseCsvLocal(fs.readFileSync(ledger,'utf8')).length, 4);
   // Without any line feed, as some spreadsheets save it, the carriage return is the line end.
@@ -51,7 +51,7 @@ test('Stop and history import share idempotent session rows and preserve foreign
   assert.deepEqual(parent.slice(7,9), ['100','20']);
   assert.deepEqual(subagent.slice(7,9), ['41','9']);
   const board = fs.readFileSync(result.boardFile,'utf8');
-  assert.match(board, /older, task/);
+  assert.match(board, /older, \\"two-line\\"\\ntask/);
   assert.match(board, /<title>Ponytail Board<\/title>/);
 });
 
@@ -80,6 +80,7 @@ test('SubagentStop and Interrupt record the session whose turn ended, with that 
   const unused = '00000000-0000-0000-0000-0000000000b3';
   append(unused, [{ type: 'session_meta', payload: { id: unused, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } }, turnEvent('task_started')]);
   hook('Interrupt', { session_id: unused, transcript_path: file(unused) });
+  hook('Stop', { transcript_path: null }); // A session that Codex keeps in no file.
   const rows = () => (fs.existsSync(path.join(dir, 'demo.csv')) ? parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8')).slice(1).map(row => [row[0], ...row.slice(5, 7)]) : []);
 
   // A subagent without a transcript of its own is not recorded under its parent's numbers.
@@ -177,6 +178,12 @@ test('the ledger lock sweep removes stale writeAtomic temp files and preserves l
   assert.equal(fs.existsSync(orphan), false);
 });
 
+function setLockTimeout(t, ms) {
+  const before = process.env.PONYTAIL_LOCK_TIMEOUT_MS;
+  t.after(() => { if (before === undefined) delete process.env.PONYTAIL_LOCK_TIMEOUT_MS; else process.env.PONYTAIL_LOCK_TIMEOUT_MS = before; });
+  process.env.PONYTAIL_LOCK_TIMEOUT_MS = ms;
+}
+
 test('withLedgerLock does not reap a lock held by a live process', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -187,7 +194,8 @@ test('withLedgerLock does not reap a lock held by a live process', t => {
     fs.utimesSync(lockPath, when, when);
   };
   let entered = 0;
-  const enter = () => withLedgerLock(dir, () => { entered++; }, { timeoutMs: 200 });
+  const enter = () => withLedgerLock(dir, () => { entered++; });
+  setLockTimeout(t, 200);
 
   writeLock(process.pid, 60000);
   assert.throws(enter, /Timed out waiting for ledger lock/);
@@ -220,7 +228,8 @@ test('withLedgerLock lets one process replace a stale lock and leaves none behin
   const { openSync } = fs;
   const opened = t.mock.method(fs, 'openSync');
   let entered = 0;
-  const enter = () => withLedgerLock(dir, () => { entered++; }, { timeoutMs: 100 });
+  const enter = () => withLedgerLock(dir, () => { entered++; });
+  setLockTimeout(t, 100);
 
   retire(lockPath);
   retire(lockPath + '.reap');
@@ -425,11 +434,11 @@ test('history import reads dated folders into the default ledger folder and writ
   const noise = ['{"broken":', { type: 'ghost' }, event({ type: 'token_count', info: null }), event({ type: 'agent_message', message: 'done' })];
   rollout(modern, 'one', [model('gpt-1'), event({ type: 'user_message', message: pasted }), ...turn('m1', 60, spend('m1', 100, 10), count(900, 90)), ...noise,
     event({ type: 'user_message', message: 'Second prompt' }), model('gpt-2'), ...turn('m2', 90, spend('m2', 250, 30), count(999, 99))]);
-  rollout(legacy, 'two', [model('gpt-1'), ...turn('o1', 60, count(100, 10)), ...noise, model('gpt-2'), ...turn('o2', 30, count(250, 30))]);
+  rollout(legacy, 'two words', [model('gpt-1'), ...turn('o1', 60, count(100, 10)), ...noise, model('gpt-2'), ...turn('o2', 30, count(250, 30))]);
   const row = (id, project, name, minutes) => [`codex-${id}`, '2026-03-05 00:07', project, name, '', '2', minutes, '250', '30', '', '', '', '', '', '', 'Codex · gpt 2'];
-  const expected = [row(modern, 'one', title, '2.5'), row(legacy, 'two', 'Codex · ' + legacy.slice(-8), '1.5')];
+  const expected = [row(modern, 'one', title, '2.5'), row(legacy, 'two words', 'Codex · ' + legacy.slice(-8), '1.5')];
 
-  const ledgers = dir => ['one', 'two'].map(name => parseCsvLocal(fs.readFileSync(path.join(dir, 'ponytail/band', name + '.csv'), 'utf8'))[1]);
+  const ledgers = dir => ['one', 'two_words'].map(name => parseCsvLocal(fs.readFileSync(path.join(dir, 'ponytail/band', name + '.csv'), 'utf8'))[1]);
   const run = extra => JSON.parse(execFileSync(process.execPath, ['--no-warnings', script, '--import'], { env: { ...env, ...extra }, timeout: 5000, encoding: 'utf8' }));
   run();
   const { boardFile } = run();
@@ -770,7 +779,7 @@ test('history import titles a session by its own prompt, a subagent by its task,
   const simpleId = '00000000-0000-0000-0000-000000000021';
   const multiId = '00000000-0000-0000-0000-000000000022';
   const forkId = '00000000-0000-0000-0000-000000000023';
-  const [ideId, laterForkId, spawnedId, guardianId, reviewId] = [4, 5, 6, 7, 8].map(n => '00000000-0000-0000-0000-00000000002' + n);
+  const [ideId, laterForkId, spawnedId, guardianId, reviewId, compactId] = [4, 5, 6, 7, 8, 9].map(n => '00000000-0000-0000-0000-00000000002' + n);
   const meta = (id, extra = {}) => ({
     type: 'session_meta',
     payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z', ...extra },
@@ -832,13 +841,14 @@ test('history import titles a session by its own prompt, a subagent by its task,
   ]);
   writeRollout(guardianId, [meta(guardianId, { source: { subagent: { other: 'guardian' } } }), usage(guardianId), userMessage('msg-6', [{ type: 'text', text: 'Assess this action' }])]);
   writeRollout(reviewId, [meta(reviewId, { source: { subagent: 'review' } }), usage(reviewId), userMessage('msg-7', [{ type: 'text', text: 'Review the parser' }])]);
+  writeRollout(compactId, [meta(compactId, { source: { subagent: 'compact' } }), usage(compactId)]);
 
   const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
 
   assert.equal(res.status, 0);
   const result = JSON.parse(res.stdout);
-  assert.equal(result.sessions, 8);
-  assert.equal(result.totalTasks, 8);
+  assert.equal(result.sessions, 9);
+  assert.equal(result.totalTasks, 9);
   const [header, ...rows] = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'));
   const nameCol = header.indexOf('name');
   assert.equal(nameCol, 3);
@@ -852,6 +862,7 @@ test('history import titles a session by its own prompt, a subagent by its task,
   assert.deepEqual(byKey.get(`codex-${spawnedId}`).slice(5, 9), ['1', '0.0', '120', '30']);
   assert.equal(byKey.get(`codex-${guardianId}`)[nameCol], 'Codex · guardian 00000027');
   assert.equal(byKey.get(`codex-${reviewId}`)[nameCol], 'Review the parser');
+  assert.equal(byKey.get(`codex-${compactId}`)[nameCol], 'Codex · compact 00000029');
 });
 
 test('writeAtomic keeps the permissions of the file it replaces', t => {

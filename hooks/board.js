@@ -21,7 +21,7 @@ const LOCK_STALE_MS = 15000;
 const LOCK_MAX_HOLD_MS = 5 * 60 * 1000;
 const TMP_ORPHAN_RE = /\.tmp\.\d+\.\d+\.\d+$/;
 
-function defaultLockTimeoutMs() {
+function lockTimeoutMs() {
   const raw = String(process.env.PONYTAIL_LOCK_TIMEOUT_MS || '').trim();
   if (/^\d+$/.test(raw)) {
     const ms = Number(raw);
@@ -102,7 +102,7 @@ function isLockHolderAlive(token) {
 }
 
 /** Serialize read-modify-write ledger mutations across concurrent hook/import processes. */
-function withLedgerLock(ledgerDir, fn, { timeoutMs = defaultLockTimeoutMs() } = {}) {
+function withLedgerLock(ledgerDir, fn) {
   fs.mkdirSync(ledgerDir, { recursive: true });
   // In a folder that cannot be written an old lock would look busy until the timeout.
   fs.accessSync(ledgerDir, fs.constants.W_OK);
@@ -143,7 +143,7 @@ function withLedgerLock(ledgerDir, fn, { timeoutMs = defaultLockTimeoutMs() } = 
     }));
   };
 
-  const deadline = Date.now() + timeoutMs;
+  const deadline = Date.now() + lockTimeoutMs();
   while (true) {
     try {
       const fd = fs.openSync(lockPath, 'wx');
