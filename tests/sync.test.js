@@ -663,6 +663,12 @@ test('history import keeps a ledger header that Ponytail extended and pads its r
   assert.equal(again.status, 0, again.stderr);
   assert.equal(fs.statSync(ledger).ino, before.ino);
 
+  // Ponytail 5.4.0 writes its own header over the user's: the value stays in the row.
+  const cut = fs.readFileSync(ledger, 'utf8').replace(header, CSV_HEADER + ',import_usage');
+  fs.writeFileSync(ledger, cut);
+  spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000 });
+  assert.equal(fs.readFileSync(ledger, 'utf8'), cut);
+
   // A header that is not an extension of ours is still refused.
   fs.writeFileSync(ledger, `key,other\nx,y\n`);
   const refused = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });

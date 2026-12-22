@@ -236,10 +236,10 @@ function sync(rows) {
         const contents = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
         const [header = CSV_HEADER.split(','), ...prior] = parseCsvLocal(contents);
         // Ponytail 5.4.0 appends columns (import_usage) to the shared header, and so can the user: keep it, and pad our rows to it
-        // with what the replaced row held there.
+        // with what the replaced row held there, also beyond a header that Ponytail has written over the user's own.
         const columns = header.map(csvField).join(',');
         if (!(columns + ',').startsWith(CSV_HEADER + ',')) throw new Error('Unknown ledger schema in ' + file);
-        const fit = (row, old = []) => header.map((_, i) => (i < row.length ? row[i] : old[i]));
+        const fit = (row, old) => Object.assign(header.map(() => ''), old, row);
         const pending = new Map(updates.map(row => [row[0], row]));
         const merged = prior.map(row => {
           const next = pending.get(row[0]);
