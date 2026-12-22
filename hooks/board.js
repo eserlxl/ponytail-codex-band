@@ -16,7 +16,6 @@ function defaultLedgerDir() {
 
 let atomicSeq = 0;
 const SLEEP_VIEW = new Int32Array(new SharedArrayBuffer(4));
-const heldLedgerLocks = new Set();
 const LOCK_STALE_MS = 15000;
 // A lock whose holder is still running is kept this long; ponytail-agy-band uses the same limit.
 const LOCK_MAX_HOLD_MS = 5 * 60 * 1000;
@@ -104,9 +103,6 @@ function isLockHolderAlive(token) {
 
 /** Serialize read-modify-write ledger mutations across concurrent hook/import processes. */
 function withLedgerLock(ledgerDir, fn, { timeoutMs = defaultLockTimeoutMs() } = {}) {
-  const key = path.resolve(ledgerDir);
-  if (heldLedgerLocks.has(key)) return fn();
-
   fs.mkdirSync(ledgerDir, { recursive: true });
   // In a folder that cannot be written an old lock would look busy until the timeout.
   fs.accessSync(ledgerDir, fs.constants.W_OK);
@@ -170,12 +166,10 @@ function withLedgerLock(ledgerDir, fn, { timeoutMs = defaultLockTimeoutMs() } = 
     Atomics.wait(SLEEP_VIEW, 0, 0, 15);
   }
 
-  heldLedgerLocks.add(key);
   try {
     sweepStaleTempFiles(ledgerDir);
     return fn();
   } finally {
-    heldLedgerLocks.delete(key);
     if (readLockToken() === lockToken) fs.rmSync(lockPath, { force: true });
   }
 }
@@ -418,26 +412,25 @@ function indexCodexThreads(file, tasks, parents) {
   return updated;
 }
 
+/** Rebuild board.html from the ledgers. The caller holds the ledger lock. */
 function rebuildBoardHtml(ledgerDir, ponytailDir, parents) {
-  return withLedgerLock(ledgerDir, () => {
-    const csvFiles = fs.readdirSync(ledgerDir).filter(f => f.endsWith('.csv')).sort();
-    const boardFile = path.join(ledgerDir, 'board.html');
+  const csvFiles = fs.readdirSync(ledgerDir).filter(f => f.endsWith('.csv')).sort();
+  const boardFile = path.join(ledgerDir, 'board.html');
 
-    try {
-      const board = loadPonytailBoardModule(ponytailDir);
-      const tasks = csvFiles.flatMap(f => board.tasksFrom(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
-      // Boards before Ponytail 5.4.0 ignore the index.
-      const html = board.boardHtml(tasks, Date.now(), indexCodexThreads(path.join(ledgerDir, 'board-threads.json'), tasks, parents));
-      writeAtomic(boardFile, html);
-      return { boardFile, totalTasks: tasks.length, renderer: 'ponytail' };
-    } catch (error) {
-      // Say why Ponytail's template was not used; a silent fallback hid two Ponytail 5.4.0 breaks.
-      const templateError = ponytailDir ? error.message : 'no Ponytail install found';
-      const tasks = csvFiles.flatMap(f => tasksFromLocal(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
-      writeAtomic(boardFile, renderStandaloneBoardHtml(serializeBoardPayload(tasks, Date.now(), ponytailDir && templateError)));
-      return { boardFile, totalTasks: tasks.length, renderer: 'standalone', templateError };
-    }
-  });
+  try {
+    const board = loadPonytailBoardModule(ponytailDir);
+    const tasks = csvFiles.flatMap(f => board.tasksFrom(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
+    // Boards before Ponytail 5.4.0 ignore the index.
+    const html = board.boardHtml(tasks, Date.now(), indexCodexThreads(path.join(ledgerDir, 'board-threads.json'), tasks, parents));
+    writeAtomic(boardFile, html);
+    return { boardFile, totalTasks: tasks.length, renderer: 'ponytail' };
+  } catch (error) {
+    // Say why Ponytail's template was not used; a silent fallback hid two Ponytail 5.4.0 breaks.
+    const templateError = ponytailDir ? error.message : 'no Ponytail install found';
+    const tasks = csvFiles.flatMap(f => tasksFromLocal(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
+    writeAtomic(boardFile, renderStandaloneBoardHtml(serializeBoardPayload(tasks, Date.now(), ponytailDir && templateError)));
+    return { boardFile, totalTasks: tasks.length, renderer: 'standalone', templateError };
+  }
 }
 
 module.exports = { CSV_HEADER, defaultLedgerDir, formatStamp, parseCsvLocal, csvField, loadPonytailBoardModule, rebuildBoardHtml, withLedgerLock, writeAtomic };
