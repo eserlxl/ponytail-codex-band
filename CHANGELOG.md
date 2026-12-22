@@ -15,6 +15,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - A linked ledger that cannot be opened, for example because its folder may not be entered, stops the rebuild with the reason again, and the page keeps its rows. Since 0.4.0 they were left out in silence.
 - The board finds a Ponytail that is installed only for Antigravity, or only in `~/.codex` while `CODEX_HOME` names another folder, as ponytail-agy-band does. Before, the page switched between Ponytail's board and the plain table with the tool that wrote last.
 - A process that was stopped for more than 15 seconds just as it took the lock of the ledger folder notices when another one has it, and a damaged lock file no longer keeps every writer out.
+- For maintainers: `npm run compat` can no longer write into the real ledgers when a change breaks the look at `PONYTAIL_BAND_DIR`, it fails when it finds no Ponytail and when Ponytail writes the ledger in a way the check cannot watch, the tests start the hooks by the registered commands, and the command that `bump-version.sh` prints for a missing tag names the repository.
 
 ## [0.4.0] - 2026-12-22
 

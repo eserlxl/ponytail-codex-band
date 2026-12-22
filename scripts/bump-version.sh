@@ -436,7 +436,7 @@ try {
 let next = 'Next: review the diff, commit';
 if (tag) {
   if (git('tag', tagMode, '-m', `Release ${newVersion}`, `v${newVersion}`) !== 0) {
-    fail(`bump-version: "Release ${newVersion}" is committed but not tagged. Finish with: git tag ${tagMode} -m "Release ${newVersion}" v${newVersion}`);
+    fail(`bump-version: "Release ${newVersion}" is committed but not tagged. Finish with: git -C "${root}" tag ${tagMode} -m "Release ${newVersion}" v${newVersion}`);
   }
   next = `Committed "Release ${newVersion}" and tagged v${newVersion}.\nNext: git push --atomic origin HEAD v${newVersion}`;
 }

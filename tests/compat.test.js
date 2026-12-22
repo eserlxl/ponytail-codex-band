@@ -10,7 +10,7 @@ const { execFile, spawnSync } = require('node:child_process');
 const { CSV_HEADER } = require('../hooks/board');
 const compat = path.resolve(__dirname, '../scripts/compat.js');
 // A broken change must fail here, not write into the ledgers of whoever runs the tests.
-Object.assign(process.env, { HOME: '/nonexistent', USERPROFILE: '/nonexistent', XDG_CONFIG_HOME: '' });
+Object.assign(process.env, { HOME: '/nonexistent', USERPROFILE: '/nonexistent', XDG_CONFIG_HOME: '', PONYTAIL_BAND_DIR: '' });
 
 // A minimal Ponytail install: a board that reads keys from the first column, and no ledger.js or threads.js by default.
 function fakePonytail(dir, header, { board, threads, ledger, navigation = 'for (const t of tasks) t.root = t.kind === "chat" ? t : tasks.find(p => p.key === t.parent);' } = {}) {
@@ -30,8 +30,8 @@ const { withLedgerLock } = require(${JSON.stringify(path.resolve(__dirname, '../
 exports.upsertLedger = (file, header, key, row) => {
   ${ledger}
   withLedgerLock(require('path').dirname(file), () => {
-    if (!fs.existsSync(file)) fs.writeFileSync(file, header + '\\n');
-    fs.appendFileSync(file, row + '\\n');
+    fs.writeFileSync(file + '.new', (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : header + '\\n') + row + '\\n');
+    fs.renameSync(file + '.new', file);
   });
 };
 `);
@@ -145,9 +145,15 @@ test('compat fails a Ponytail header that does not extend ours', async t => {
   assert.doesNotMatch(res.stdout, /lock interop/); // Our writer refuses that header, which says nothing about the lock.
 });
 
-test('compat reports a check that throws and a newest install without its board, and goes on with the next install', t => {
+test('compat reports a missing Ponytail, a check that throws and a newest install without its board, and goes on with the next install', t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-compat-test-'))); // The output shows the real path.
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, CLAUDE_CONFIG_DIR: '.claude', PATH: '' };
+  delete env.PONYTAIL_PLUGIN_DIR;
+  const check = () => spawnSync(process.execPath, ['--no-warnings', compat], { cwd: dir, env, timeout: 30000, encoding: 'utf8' });
+  const none = check();
+  assert.deepEqual([none.status, none.stdout], [1, 'FAIL ponytail install: none found\nno Codex found\n']);
+
   const cache = path.join(dir, '.claude', 'plugins', 'cache', 'ponytail', 'ponytail');
   for (const version of ['10.0.0', '7.0.0']) {
     fakePonytail(path.join(cache, version), CSV_HEADER);
@@ -156,16 +162,15 @@ test('compat reports a check that throws and a newest install without its board,
   fakePonytail(path.join(cache, '9.0.0'), CSV_HEADER);
   fs.rmSync(path.join(cache, '9.0.0', 'hooks', 'band', 'metrics.ts'));
   fakePonytail(path.join(cache, '8.0.0'), CSV_HEADER);
-  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, CLAUDE_CONFIG_DIR: '.claude', PATH: '' };
-  delete env.PONYTAIL_PLUGIN_DIR;
-  const res = spawnSync(process.execPath, ['--no-warnings', compat], { cwd: dir, env, timeout: 30000, encoding: 'utf8' });
+  const res = check();
 
   assert.equal(res.status, 1);
   assert.equal(res.stderr, '');
   assert.match(res.stdout, /^FAIL ponytail 10\.0\.0 \(~\S*\) board template loads: Ponytail board sources missing/m);
   assert.doesNotMatch(res.stdout, /ponytail 7\.0\.0/); // The plugin passes over it, as over any older version.
   assert.match(res.stdout, /^FAIL ponytail 9\.0\.0 \(~\S*\) checks stopped: ENOENT.*metrics\.ts/m);
-  assert.match(res.stdout, /^PASS ponytail 8\.0\.0 \(~\S*\) ledger header and rows$/m);
+  // Once: the relative CLAUDE_CONFIG_DIR is the folder in HOME.
+  assert.equal(res.stdout.match(/^PASS ponytail 8\.0\.0 \(\S*\) ledger header and rows$/gm)?.length, 1);
 });
 
 test('compat fails a template that compiles but cannot render, or loses rows', async t => {
@@ -190,9 +195,10 @@ export function boardHtml(): string { return '' }
 test('compat fails a Ponytail whose writer loses, repeats or leaves something behind', async t => {
   const own = "key.startsWith('ponytail-')"; // The rows of the lock check, not the first one.
   const sleep = ms => `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${ms});`;
+  const rename = "fs.writeFileSync(file + key, ''); fs.renameSync(file + key, file + '.own');";
   const cases = [
     // Ponytail renames something of its own before it holds the shared lock.
-    [`fs.writeFileSync(file + key, ''); fs.renameSync(file + key, file + '.own');`, /^PASS .* lock interop: 80 rows from 4 writers$/m],
+    [rename, /^PASS .* lock interop: 80 rows from 4 writers$/m],
     [`if (${own} && key.endsWith('-3')) return;`, /^FAIL .* lock interop: exits 0,0,0,0, 78\/80 rows, 78 unique, temp files 0$/m],
     [`if (${own} && key.endsWith('-3')) row = row.replaceAll('-3,', '-2,');`, /^FAIL .* lock interop: exits 0,0,0,0, 80\/80 rows, 78 unique, temp files 0$/m],
     [`if (${own}) fs.writeFileSync(file + '.tmp.1.2.3', '');`, /^FAIL .* lock interop: exits 0,0,0,0, 80\/80 rows, 80 unique, temp files 1$/m],
@@ -202,13 +208,17 @@ test('compat fails a Ponytail whose writer loses, repeats or leaves something be
     ...['', `if (process.argv.includes('ponytail')) ${sleep(1200)}`].map(preload =>
       [`if (${own} && key.endsWith('-0')) ${sleep(400)}
   if (${own}) return fs.appendFileSync(file, (fs.existsSync(file) ? '' : header + '\\n') + row + '\\n');`,
-        /^FAIL .* lock interop: exits .*; a writer did not wait for \.agy-band\.lock$/m, preload]),
+        /^FAIL .* lock interop: exits .*; a writer did not wait for \.agy-band\.lock; /m, preload]),
     // It does not take the lock, whether it waits for it or not.
     ...["withLedgerLock(require('path').dirname(file), () => {});", ''].map(wait => [`if (${own}) {
     ${wait}
     fs.writeFileSync(file + '.new', header + '\\n' + row + '\\n');
     return fs.renameSync(file + '.new', file);
   }`, /^FAIL .* lock interop: exits 1,1,0,0, 40\/80 rows, 40 unique, temp files 0; Error: wrote without holding \.agy-band\.lock$/m]),
+    // It holds the lock, but puts its rows into the file in a way that the check does not see.
+    [`${rename}
+  if (${own}) return withLedgerLock(require('path').dirname(file), () => fs.appendFileSync(file, (fs.existsSync(file) ? '' : header + '\\n') + row + '\\n'));`,
+      /^FAIL .* lock interop: exits 1,1,0,0, 80\/80 rows, 80 unique, temp files 0; Error: wrote without fs\.renameSync, so nobody saw who held \.agy-band\.lock$/m],
   ];
   await Promise.all(cases.map(async ([ledger, expected, preload], i) => {
     const res = await runCompat(t, CSV_HEADER, { ledger, preload });

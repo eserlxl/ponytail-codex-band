@@ -23,10 +23,13 @@ if (process.argv[2] === '--worker') {
   const width = header.split(',').length;
   // A writer that waits for the lock without taking it loses a row only now and then: look who has it when a new ledger is put in place.
   const { renameSync } = fs;
+  let looked = false;
   fs.renameSync = (from, to) => {
     let holder;
     try { holder = parseInt(fs.readFileSync(path.join(ledgerDir, '.agy-band.lock'), 'utf8'), 10); } catch {}
-    if (path.basename(to) === 'compat.csv' && holder !== process.pid) throw new Error('wrote without holding .agy-band.lock');
+    const ledger = path.basename(to) === 'compat.csv';
+    if (ledger && holder !== process.pid) throw new Error('wrote without holding .agy-band.lock');
+    looked ||= ledger;
     renameSync(from, to);
   };
   fs.writeFileSync(path.join(ledgerDir, `ready-${process.pid}`), '');
@@ -40,6 +43,7 @@ if (process.argv[2] === '--worker') {
       require(syncScript).sync([fields.concat(Array(16 - fields.length).fill(''))]);
     }
   }
+  if (!looked) throw new Error('wrote without fs.renameSync, so nobody saw who held .agy-band.lock');
   process.exit(0);
 }
 
@@ -100,7 +104,7 @@ async function checkInstall(name, dir) {
         { type: 'session_meta', payload: { id: own, parent_thread_id: parent, cwd: '/work/compat', timestamp: '2026-01-01T00:00:00Z' } },
         { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 100, output_tokens: 10 } } } },
       ].map(r => JSON.stringify(r)).join('\n') + '\n');
-      const env = { ...process.env, CODEX_HOME: tmp, PONYTAIL_BAND_DIR: ledgerDir, PONYTAIL_PLUGIN_DIR: dir };
+      const env = { ...process.env, CODEX_HOME: tmp, XDG_CONFIG_HOME: tmp, PONYTAIL_BAND_DIR: ledgerDir, PONYTAIL_PLUGIN_DIR: dir };
       const res = spawnSync(process.execPath, ['--no-warnings', syncScript, '--import'], { env, encoding: 'utf8', timeout: 30000 });
       if (res.status !== 0) return report(name, 'ledger header and rows', false, `import exited ${res.status}: ${res.stderr.trim()}`);
       const out = JSON.parse(res.stdout);
@@ -127,7 +131,7 @@ async function checkInstall(name, dir) {
   // c) Ponytail's writer and ours, two processes each, on one ledger: no row lost, no temp file left.
   if (old && !fs.existsSync(ledgerJs)) return console.log(`SKIP ${name} lock interop: no hooks/band/ledger.js (Ponytail before 5.4.0)`);
   await withTemp(tmp => {
-    const env = { ...process.env, PONYTAIL_BAND_DIR: tmp, PONYTAIL_PLUGIN_DIR: dir, PONYTAIL_LOCK_TIMEOUT_MS: '30000' };
+    const env = { ...process.env, XDG_CONFIG_HOME: tmp, PONYTAIL_BAND_DIR: tmp, PONYTAIL_PLUGIN_DIR: dir, PONYTAIL_LOCK_TIMEOUT_MS: '30000' };
     // Writers without a common lock lose a row only now and then. So all four start while this process has the lock, and none
     // may write before it is released.
     const [workers, early] = withLedgerLock(tmp, () => {
@@ -196,7 +200,7 @@ multi_agent_v2 = true
 `);
     // Codex gets none of the caller's own settings for it: with their CODEX_SQLITE_HOME it would add these sessions to their history.
     const others = Object.entries(process.env).filter(([key]) => !key.startsWith('CODEX_'));
-    const env = { ...Object.fromEntries(others), HOME: tmp, CODEX_HOME: home, PONYTAIL_BAND_DIR: ledgerDir, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' };
+    const env = { ...Object.fromEntries(others), HOME: tmp, CODEX_HOME: home, XDG_CONFIG_HOME: tmp, PONYTAIL_BAND_DIR: ledgerDir, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' };
     let said = '';
     for (const args of ['plugin marketplace add ../plugin', 'plugin add ponytail-codex-band@ponytail-codex-band',
       'exec --skip-git-repo-check --dangerously-bypass-hook-trust ROOT-PROMPT']) {
@@ -227,7 +231,7 @@ async function main() {
   // The plugin passes over an incomplete install, but when the newest one is, its board files have moved.
   const installs = override ? [{ dir: override, version: 'override' }]
     : require(syncScript).ponytailInstalls().filter((install, i) => install.complete || i === 0);
-  if (!installs.length) console.log('no Ponytail install found');
+  if (!installs.length) report('ponytail', 'install', false, 'none found');
   for (const { dir, version } of installs) {
     const name = `ponytail ${version} (${dir.replace(os.homedir(), '~')})`;
     // A changed Ponytail can throw anywhere in the checks: say so and go on with the next install.

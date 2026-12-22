@@ -390,7 +390,7 @@ fs.renameSync = (source, destination) => {
       git('config', 'gpg.program', program);
       const untagged = tagFx.run(['patch', '--tag'], { ...gitEnv, ALLOW_DIRTY: '1' });
       assert.equal(untagged.status, 1, untagged.stderr);
-      assert.ok(untagged.stderr.endsWith(`"Release ${version}" is committed but not tagged. Finish with: git tag -s -m "Release ${version}" v${version}\n`), untagged.stderr);
+      assert.ok(untagged.stderr.endsWith(`"Release ${version}" is committed but not tagged. Finish with: git -C "${tagFx.dir}" tag -s -m "Release ${version}" v${version}\n`), untagged.stderr);
       assert.doesNotMatch(untagged.stdout, /git push/);
       assert.equal(git('log', '-1', '--format=%s'), `Release ${version}`);
     }

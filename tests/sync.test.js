@@ -11,7 +11,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { CSV_HEADER, formatStamp, parseCsvLocal, withLedgerLock, writeAtomic } = require('../hooks/board');
 const script = path.resolve(__dirname, '../hooks/sync-band.js');
 // A broken change must fail here, not write into the ledgers of whoever runs the tests.
-Object.assign(process.env, { HOME: '/nonexistent', USERPROFILE: '/nonexistent', XDG_CONFIG_HOME: '' });
+Object.assign(process.env, { HOME: '/nonexistent', USERPROFILE: '/nonexistent', XDG_CONFIG_HOME: '', PONYTAIL_BAND_DIR: '' });
 
 test('Stop and history import share idempotent session rows and preserve foreign usage', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
@@ -80,8 +80,11 @@ test('SubagentStop and Interrupt record the session whose turn ended, with that 
     { timestamp: ago(2), type: 'response_item', payload: { type: 'function_call_output' } },
     usage(id, 't1', 100),
   ]);
-  const run = (args, input) => execFileSync(process.execPath, ['--no-warnings', script, ...args], { env, input, timeout: 5000 });
-  const hook = (event, extra) => run([], JSON.stringify({ hook_event_name: event, session_id: root, transcript_path: file(root), turn_id: 't1', ...extra }));
+  const run = args => execFileSync(process.execPath, ['--no-warnings', script, ...args], { env, timeout: 5000 });
+  const { hooks } = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../hooks/hooks.json'), 'utf8'));
+  const hook = (event, extra) => execFileSync('/bin/sh', ['-c', hooks[event][0].hooks[0].command.replace('node', '"$0"'), process.execPath], {
+    env: { ...env, PLUGIN_ROOT: path.resolve(__dirname, '..') }, timeout: 5000,
+    input: JSON.stringify({ hook_event_name: event, session_id: root, transcript_path: file(root), turn_id: 't1', ...extra }) });
   // A turn interrupted before the first response has no usage yet: nothing to record, and no error.
   const unused = '00000000-0000-0000-0000-0000000000b3';
   append(unused, [{ type: 'session_meta', payload: { id: unused, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } }, turnEvent('task_started')]);
@@ -114,10 +117,8 @@ test('SubagentStop and Interrupt record the session whose turn ended, with that 
   assert.deepEqual(rows()[1], ['codex-' + root, '3', '2.5']);
 
   // Codex gives an Interrupt hook 3 seconds at most and warns about a higher value.
-  const { hooks } = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../hooks/hooks.json'), 'utf8'));
   assert.deepEqual(Object.fromEntries(Object.entries(hooks).map(([event, [{ hooks: [{ timeout }] }]]) => [event, timeout])),
     { Stop: 30, SubagentStop: 30, Interrupt: 3 });
-  assert.equal(new Set(Object.values(hooks).map(([{ hooks: [{ command }] }]) => command)).size, 1);
 });
 
 /** What the standalone page shows in a German browser: its summary line and the text of each table cell. */
@@ -532,7 +533,9 @@ test('history import reads dated folders into the default ledger folder and writ
     fs.mkdirSync(path.dirname(file), { recursive: true });
     // Codex starts a session at 21:07 UTC, which is the next day in Istanbul.
     const meta = { type: 'session_meta', payload: { id, cwd: '/work/' + project, timestamp: '2026-03-04T21:07:00Z' } };
-    fs.writeFileSync(file, [meta, ...records].map(r => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n'));
+    const text = pad => [meta, { pad }, ...records].map(r => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n');
+    // The pasted prompt has a letter of three bytes: the first read of the file ends inside it.
+    fs.writeFileSync(file, text('.'.repeat(65535 - Buffer.byteLength(text('').split('\u2028')[0]))));
   }
   // JSON leaves the Unicode line separators in a pasted prompt as they are; they do not end a record.
   const pasted = title.replace(' a', '\u2028a').replace(' <', '\u2029<');
