@@ -102,10 +102,7 @@ if [ -z "$DRY_RUN" ] && [ "${ALLOW_DIRTY:-0}" != "1" ]; then
   fi
 fi
 
-# The commit is made below: this shell has to outlive it, to tag it or say that the tag is missing. A closed terminal (HUP)
-# may still end it, since nobody would see the message; node then restores the files.
-[ -z "$TAG" ] || trap : INT TERM
-node - "$ROOT" "$BUMP" "$NOTE" "${DRY_RUN:-0}" "${TAG:-0}" <<'JS'
+exec node - "$ROOT" "$BUMP" "$NOTE" "${DRY_RUN:-0}" "${TAG:-0}" <<'JS'
 'use strict';
 
 const fs = require('node:fs');
@@ -401,18 +398,24 @@ const updates = [
   [changelogPath, updatedChangelog, originals.get(changelogPath).mode],
 ];
 
+// Sign the tag when the repository signs its commits or tags. Asked before signals are ignored: they still end git, and the
+// answer of a stopped git reads like a "no".
+const signs = key => spawnSync('git', ['-C', root, 'config', '--bool', key], { encoding: 'utf8' }).stdout === 'true\n';
+const tagMode = signs('tag.gpgSign') || signs('commit.gpgSign') ? '-s' : '-a';
+
 const written = [];
-// Ctrl-C at the signing prompt or a closed terminal ends git; this process lives on to finish the writes or restore the files.
+// Ctrl-C at the signing prompt or a closed terminal ends git; this process lives on to restore the files or finish the release.
 for (const signal of ['SIGINT', 'SIGHUP', 'SIGTERM']) process.on(signal, () => {});
+const git = (...args) => spawnSync('git', ['-C', root, ...args], { stdio: 'inherit' }).status;
 try {
   for (const [targetPath, content, mode] of updates) {
     atomicWriteFile(targetPath, content, mode);
     written.push(targetPath);
   }
   if (tag) {
-    const git = (...args) => spawnSync('git', ['-C', root, ...args, '--', ...written], { stdio: 'inherit' }).status;
     // git can also be stopped after it has made the commit, in a post-commit hook: then there is nothing to restore.
-    if (git('commit', '-q', '-m', `Release ${newVersion}`) !== 0 && git('diff', '--quiet', 'HEAD') !== 0) throw new Error('git commit failed');
+    if (git('commit', '-q', '-m', `Release ${newVersion}`, '--', ...written) !== 0 && git('diff', '--quiet', 'HEAD', '--', ...written) !== 0)
+      throw new Error('git commit failed');
   }
 } catch (err) {
   const rollbackErrors = [];
@@ -430,31 +433,19 @@ try {
   fail(`bump-version: write failed (${err.message}); restored all modified files.`);
 }
 
+let next = 'Next: review the diff, commit';
+if (tag) {
+  if (git('tag', tagMode, '-m', `Release ${newVersion}`, `v${newVersion}`) !== 0) {
+    fail(`bump-version: "Release ${newVersion}" is committed but not tagged. Finish with: git tag ${tagMode} -m "Release ${newVersion}" v${newVersion}`);
+  }
+  next = `Committed "Release ${newVersion}" and tagged v${newVersion}.\nNext: git push --atomic origin HEAD v${newVersion}`;
+}
+
 process.stdout.write(
   `Bumped: ${currentDisplay} -> ${newVersion}\n` +
     `  updated .codex-plugin/plugin.json\n` +
     `  updated package.json\n` +
     `  changelog entry added (${date})\n\n` +
-    (tag
-      ? ''
-      : `Next: review the diff, commit, then update the plugin in Codex and trust its hooks again (README, Quick start).\n`),
+    `${next}, then update the plugin in Codex and trust its hooks again (README, Quick start).\n`,
 );
 JS
-
-if [ -n "$TAG" ] && [ -z "$DRY_RUN" ]; then
-  # The release is committed now: when git is stopped at the signing prompt, go on to the message below.
-  trap : INT HUP TERM
-  VERSION="$(node -p 'require(process.argv[1]).version' "$ROOT/package.json")"
-  # Sign the tag when the repository signs its commits or tags.
-  TAG_MODE=-a
-  if [ "$(git -C "$ROOT" config --bool tag.gpgSign || true)" = "true" ] ||
-     [ "$(git -C "$ROOT" config --bool commit.gpgSign || true)" = "true" ]; then
-    TAG_MODE=-s
-  fi
-  if ! git -C "$ROOT" tag "$TAG_MODE" -m "Release $VERSION" "v$VERSION"; then
-    echo "bump-version: \"Release $VERSION\" is committed but not tagged. Finish with: git tag $TAG_MODE -m \"Release $VERSION\" v$VERSION" >&2
-    exit 1
-  fi
-  echo "Committed \"Release $VERSION\" and tagged v$VERSION."
-  echo "Next: git push --atomic origin HEAD v$VERSION, then update the plugin in Codex and trust its hooks again (README, Quick start)."
-fi

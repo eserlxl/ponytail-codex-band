@@ -360,10 +360,10 @@ fs.renameSync = (source, destination) => {
     const before = state();
     const hook = path.join(tagFx.dir, '.git', 'hooks', 'pre-commit');
     fs.mkdirSync(path.dirname(hook), { recursive: true });
-    for (const [command, status] of [['exit 1', 1], ['kill -INT 0', 1], ['kill -HUP 0', null]]) {
+    for (const command of ['exit 1', 'kill -INT 0', 'kill -HUP 0']) {
       fs.writeFileSync(hook, `#!/bin/sh\n${command}\n`, { mode: 0o755 });
       const failed = tagFx.run(['patch', '--tag'], { ...gitEnv, ALLOW_DIRTY: '1' });
-      assert.equal(failed.status, status, command);
+      assert.equal(failed.status, 1, command);
       assert.match(failed.stderr, /git commit failed\); restored all modified files/);
       assert.deepEqual(state(), before, command);
     }
@@ -394,14 +394,16 @@ fs.renameSync = (source, destination) => {
     // A signal after git has made the commit undoes nothing, and the tag follows.
     git('config', 'tag.gpgSign', 'false');
     const postCommit = path.join(path.dirname(hook), 'post-commit');
-    for (const [signal, version] of [['INT', '0.1.4'], ['TERM', '0.1.5']]) {
+    fs.appendFileSync(other, 'Not part of the release\n');
+    for (const [signal, version] of [['INT', '0.1.4'], ['TERM', '0.1.5'], ['HUP', '0.1.6']]) {
       fs.writeFileSync(postCommit, `#!/bin/sh\nkill -${signal} 0\n`, { mode: 0o755 });
-      const late = tagFx.run(['patch', '--tag'], gitEnv);
+      const late = tagFx.run(['patch', '--tag'], { ...gitEnv, ALLOW_DIRTY: '1' });
       assert.equal(late.status, 0, late.stderr);
       assert.equal(JSON.parse(tagFx.readState().pkgRaw).version, version);
       assert.equal(git('describe', '--exact-match'), 'v' + version);
-      assert.equal(git('status', '--porcelain'), '');
+      assert.equal(git('status', '--porcelain'), 'M other.txt');
     }
+    git('checkout', '-q', '--', 'other.txt');
     fs.rmSync(postCommit);
 
     // Where commits are signed, so is the tag. A stand-in signs here, so no key is needed.
@@ -413,7 +415,7 @@ fs.renameSync = (source, destination) => {
 fs.renameSync = (...args) => { rename(...args); fs.renameSync = rename; process.kill(process.pid, 'SIGINT'); };\n`);
     const signed = tagFx.run(['patch', '--tag'], { ...gitEnv, NODE_OPTIONS: `--require "${shim}"` });
     assert.equal(signed.status, 0, signed.stderr);
-    assert.match(git('cat-file', 'tag', 'v0.1.6'), /^stand-in signature$/m);
+    assert.match(git('cat-file', 'tag', 'v0.1.7'), /^stand-in signature$/m);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
