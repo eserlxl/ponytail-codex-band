@@ -337,7 +337,7 @@ test('a session counts what its own rollout files add: after going back, in a fo
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
   const run = (args, input) => execFileSync(process.execPath, ['--no-warnings', script, ...args], { env, input, timeout: 5000, encoding: 'utf8' });
-  const [root, second, third, fourth, fork, old, long, none, titled, cut, redone, restarted] = ['a1', 'a2', 'a7', 'a8', 'a3', 'a4', 'a5', 'a6', 'a9', 'aa', 'ab', 'ac'].map(n => '00000000-0000-0000-0000-0000000000' + n);
+  const [root, second, third, fourth, fork, old, long, none, titled, cut, redone, restarted, copied] = ['a1', 'a2', 'a7', 'a8', 'a3', 'a4', 'a5', 'a6', 'a9', 'aa', 'ab', 'ac', 'ad'].map(n => '00000000-0000-0000-0000-0000000000' + n);
   const usage = total => ({ total_tokens: total, output_tokens: total / 5 });
   const spend = (id, turn, total, own = 100) => ({ type: 'token_usage_record', payload: { thread_id: id, turn_id: turn, usage: usage(own), thread_token_usage: usage(total) } });
   const event = payload => ({ type: 'event_msg', payload });
@@ -397,6 +397,11 @@ test('a session counts what its own rollout files add: after going back, in a fo
   rollout('sessions', 5, restarted, {}, [...prompt('Too long', 'gpt-1'), start('s1'), full, start('s2'), event({ type: 'turn_aborted', turn_id: 's2', duration_ms: 60000 })]);
   rollout('sessions', 6, `${restarted}_${second}`, {}, [...prompt('Shorter', 'gpt-2'), spend(restarted, 's3', 100)]);
   rollout('sessions', 7, `${restarted}_${third}`, {}, []);
+  // A file that opens with a copy of the parent's turns: one stopped there, the one that was cut off to start this session, then
+  // two of its own, the second stopped before its first response.
+  const aborted = (turn, hour, extra) => event({ type: 'turn_aborted', turn_id: turn, started_at: Date.parse(`2026-01-01T0${hour}:00:00Z`) / 1000, ...extra });
+  rollout('sessions', 8, copied, { forked_from_id: root, timestamp: '2026-01-01T08:00:00.900Z' }, [{ type: 'session_meta', payload: { id: root } }, start('p1'), aborted('p1', 7, { duration_ms: 60000 }),
+    start('p2'), aborted('p2', 8), spend(copied, 'k1', 100), start('k2'), aborted('k2', 8, { duration_ms: 60000 })]);
   // What 0.3.4 recorded for these three.
   for (const id of [long, none, restarted]) fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${id},,demo,,,1,0.0,9000,0,,,,,,,Codex\n`);
   run(['--import']);
@@ -406,15 +411,16 @@ test('a session counts what its own rollout files add: after going back, in a fo
   const noneRow = [none, 'Codex · ' + none.slice(-8), '0', '0.0', '0', '0', 'Codex'];
   const restartedRow = [restarted, 'Too long', '2', '1.0', '100', '20', 'Codex · gpt 2'];
   const titledRow = [titled, 'Another way', '3', '0.0', '300', '60', 'Codex'];
+  const copiedRow = [copied, 'Codex · ' + copied.slice(-8), '2', '1.0', '100', '20', 'Codex'];
   const redoneRow = [redone, 'Codex · ' + redone.slice(-8), '2', '0.0', '200', '40', 'Codex'];
-  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, longRow, noneRow, restartedRow, oldRow('0.0'), redoneRow]);
+  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, longRow, noneRow, restartedRow, oldRow('0.0'), redoneRow, copiedRow]);
 
   // With one of its files gone a session adds up to less, so its row stays; at an equal count the newer reading counts.
   for (const folder of ['sessions', 'archived_sessions']) fs.rmSync(path.join(dir, folder, path.basename(later)));
   fs.rmSync(first);
   fs.appendFileSync(oldFile, JSON.stringify(event({ type: 'task_complete', turn_id: 'o1', duration_ms: 60000 })) + '\n');
   run(['--import']);
-  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, longRow, noneRow, restartedRow, oldRow('1.0'), redoneRow]);
+  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, longRow, noneRow, restartedRow, oldRow('1.0'), redoneRow, copiedRow]);
 });
 
 test('history import reads dated folders into the default ledger folder and writes whole rows and a readable board', t => {
@@ -789,7 +795,7 @@ test('history import titles a session by its own prompt, a subagent by its task,
   const simpleId = '00000000-0000-0000-0000-000000000021';
   const multiId = '00000000-0000-0000-0000-000000000022';
   const forkId = '00000000-0000-0000-0000-000000000023';
-  const [ideId, laterForkId, spawnedId, guardianId, reviewId, compactId] = [4, 5, 6, 7, 8, 9].map(n => '00000000-0000-0000-0000-00000000002' + n);
+  const [ideId, laterForkId, spawnedId, guardianId, reviewId, compactId, emptyForkId] = [4, 5, 6, 7, 8, 9, 'a'].map(n => '00000000-0000-0000-0000-00000000002' + n);
   const meta = (id, extra = {}) => ({
     type: 'session_meta',
     payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z', ...extra },
@@ -826,10 +832,11 @@ test('history import titles a session by its own prompt, a subagent by its task,
   ]);
   writeRollout(forkId, [
     meta(forkId, { forked_from_id: simpleId }),
+    meta(simpleId),
     usage(forkId),
     userMessage('msg-4', [{ type: 'text', text: 'Fork prompt ignored' }]),
   ]);
-  // What the IDE extension sends, and a fork whose file holds only its own messages.
+  // What the IDE extension sends, and two forks whose files hold only their own messages: one taken before the first prompt.
   writeRollout(ideId, [
     meta(ideId),
     usage(ideId),
@@ -839,6 +846,11 @@ test('history import titles a session by its own prompt, a subagent by its task,
     meta(laterForkId, { forked_from_id: simpleId, history_base: { thread_id: simpleId } }),
     usage(laterForkId),
     userMessage('msg-5', [{ type: 'text', text: 'Try another way' }]),
+  ]);
+  writeRollout(emptyForkId, [
+    meta(emptyForkId, { forked_from_id: simpleId }),
+    usage(emptyForkId),
+    userMessage('msg-8', [{ type: 'text', text: 'Start over' }]),
   ]);
   // A subagent that inherits its parent's messages, and two agents of Codex: one reads what Codex wrote for it, one the user's request.
   writeRollout(spawnedId, [
@@ -857,8 +869,8 @@ test('history import titles a session by its own prompt, a subagent by its task,
 
   assert.equal(res.status, 0);
   const result = JSON.parse(res.stdout);
-  assert.equal(result.sessions, 9);
-  assert.equal(result.totalTasks, 9);
+  assert.equal(result.sessions, 10);
+  assert.equal(result.totalTasks, 10);
   const [header, ...rows] = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'));
   const nameCol = header.indexOf('name');
   assert.equal(nameCol, 3);
@@ -868,6 +880,7 @@ test('history import titles a session by its own prompt, a subagent by its task,
   assert.equal(byKey.get(`codex-${forkId}`)[nameCol], `Codex · ${forkId.slice(-8)}`);
   assert.equal(byKey.get(`codex-${ideId}`)[nameCol], 'Fix the ## My request for Codex: title');
   assert.equal(byKey.get(`codex-${laterForkId}`)[nameCol], 'Try another way');
+  assert.equal(byKey.get(`codex-${emptyForkId}`)[nameCol], 'Start over');
   assert.equal(byKey.get(`codex-${spawnedId}`)[nameCol], 'Codex · api/spec_review');
   assert.deepEqual(byKey.get(`codex-${spawnedId}`).slice(5, 9), ['1', '0.0', '120', '30']);
   assert.equal(byKey.get(`codex-${guardianId}`)[nameCol], 'Codex · guardian 00000027');

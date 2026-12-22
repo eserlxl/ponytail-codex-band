@@ -82,7 +82,7 @@ async function* readLines(file) {
 async function readRollout(file, endingTurn) {
   const [, id, part = ''] = path.basename(file).match(rolloutName) || [];
   if (!id) return;
-  let meta, started, model, title, modern, fork = false;
+  let meta, started, model, title, modern, fork = false, copied = false;
   const turns = new Set();
   const legacyTurns = new Set();
   const durations = new Map();
@@ -98,7 +98,8 @@ async function readRollout(file, endingTurn) {
     const p = record?.payload;
     if (!p) continue;
     if (record.type === 'session_meta') {
-      if (p.id !== id) { fork = true; continue; }
+      // A file that opens with a copy of another session's records holds that session's header too.
+      if (p.id !== id) { fork = copied = true; continue; }
       meta = p;
       started = Date.parse(p.timestamp || record.timestamp);
       fork ||= Boolean(p.forked_from_id);
@@ -135,8 +136,9 @@ async function readRollout(file, endingTurn) {
       }
     }
     // A turn interrupted before its first response has no usage record. Not counted: a review's, whose start is not in this
-    // file, and one that a subagent's file copied from its parent.
-    if (p.type === 'turn_aborted' && legacyTurns.has(p.turn_id) && (!fork || meta?.history_base)) turns.add(p.turn_id);
+    // file, and a copied one, which began before this session or, cut off to start a subagent, has no duration.
+    if (p.type === 'turn_aborted' && legacyTurns.has(p.turn_id) &&
+      (!copied || (p.duration_ms >= 0 && p.started_at >= Math.floor(started / 1000)))) turns.add(p.turn_id);
     if ((p.type === 'task_complete' || p.type === 'turn_aborted') && p.turn_id && Number.isFinite(p.duration_ms) && p.duration_ms >= 0)
       durations.set(p.turn_id, p.duration_ms);
     if (!title) title = eventTitle(p);
@@ -144,9 +146,8 @@ async function readRollout(file, endingTurn) {
   // The token_count events of a fork, or of a file begun by going back, start with what another file holds.
   const usage = modern || (!fork && !meta?.history_base && legacy);
   if (!usage || !meta?.cwd || !Number.isFinite(started)) return;
-  // Without a history_base a fork's file opens with the messages of the session it came from, and the message of an approval
-  // review ("guardian") is an instruction that Codex wrote.
-  const ownTitle = (!fork || meta.history_base) && !meta.source?.subagent?.other && title;
+  // Copied messages are another session's, and the message of an approval review ("guardian") is an instruction that Codex wrote.
+  const ownTitle = !copied && !meta.source?.subagent?.other && title;
   // A file without any usage still holds the turns that were stopped before their first response.
   return { id, part, meta, started, model, title: ownTitle, turns: modern || !legacy.total_tokens ? turns : legacyTurns, durations,
     total: usage.total_tokens + offset.total_tokens, output: usage.output_tokens + offset.output_tokens,
