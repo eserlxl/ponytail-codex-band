@@ -39,8 +39,8 @@ function runCompat(t, header, files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-compat-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fakePonytail(path.join(dir, 'ponytail'), header, files);
-  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'ponytail') };
-  return new Promise(resolve => execFile(process.execPath, ['--no-warnings', compat], { env, timeout: 30000 },
+  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: 'ponytail' };
+  return new Promise(resolve => execFile(process.execPath, ['--no-warnings', compat], { cwd: dir, env, timeout: 30000 },
     (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr })));
 }
 
@@ -108,9 +108,9 @@ test('compat reports a check that throws and a newest install without its board,
   fakePonytail(path.join(cache, '9.0.0'), CSV_HEADER);
   fs.rmSync(path.join(cache, '9.0.0', 'hooks', 'band', 'metrics.ts'));
   fakePonytail(path.join(cache, '8.0.0'), CSV_HEADER);
-  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, CLAUDE_CONFIG_DIR: '' };
+  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, CLAUDE_CONFIG_DIR: '.claude' };
   delete env.PONYTAIL_PLUGIN_DIR;
-  const res = spawnSync(process.execPath, ['--no-warnings', compat], { env, timeout: 30000, encoding: 'utf8' });
+  const res = spawnSync(process.execPath, ['--no-warnings', compat], { cwd: dir, env, timeout: 30000, encoding: 'utf8' });
 
   assert.equal(res.status, 1);
   assert.equal(res.stderr, '');

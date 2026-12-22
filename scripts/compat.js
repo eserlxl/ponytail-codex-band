@@ -148,7 +148,7 @@ async function main() {
   for (const { dir, version } of installs) {
     const name = `ponytail ${version} (${dir.replace(os.homedir(), '~')})`;
     // A changed Ponytail can throw anywhere in the checks: say so and go on with the next install.
-    await checkInstall(name, dir).catch(error => report(name, 'checks stopped', false, error.message));
+    await checkInstall(name, path.resolve(dir)).catch(error => report(name, 'checks stopped', false, error.message));
   }
   process.exitCode = results.includes(false) ? 1 : 0;
 }

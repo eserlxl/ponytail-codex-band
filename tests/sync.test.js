@@ -652,7 +652,8 @@ export function boardHtml(tasks: string[], now: number) { return '<h1>' + logo +
   writeBoard(path.join(claudeCache, '1.13.0'), 'Same-version Claude board');
   checkBoard('Same-version Claude board');
 
-  // Claude Code's folder can be moved.
+  // Claude Code's folder can be moved; without a Ponytail in the new one, the old one's is used.
+  checkBoard('Same-version Claude board', { ...env, CLAUDE_CONFIG_DIR: path.join(dir, 'empty') });
   const moved = path.join(dir, 'moved');
   writeBoard(path.join(moved, cachePath, '1.14.0'), 'Moved Claude board');
   checkBoard('Moved Claude board', { ...env, CLAUDE_CONFIG_DIR: moved });
