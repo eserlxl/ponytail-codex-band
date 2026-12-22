@@ -21,7 +21,6 @@ usage() {
 
 BUMP=""
 NOTE=""
-HAS_NOTE=0
 DRY_RUN=""
 GATE=""
 TAG=""
@@ -46,7 +45,6 @@ while [ $# -gt 0 ]; do
           ;;
       esac
       NOTE="$2"
-      HAS_NOTE=1
       shift 2
       ;;
     --dry-run)
@@ -104,15 +102,15 @@ if [ -z "$DRY_RUN" ] && [ "${ALLOW_DIRTY:-0}" != "1" ]; then
   fi
 fi
 
-node - "$ROOT" "$BUMP" "$NOTE" "$HAS_NOTE" "${DRY_RUN:-0}" "${TAG:-0}" <<'JS'
+node - "$ROOT" "$BUMP" "$NOTE" "${DRY_RUN:-0}" "${TAG:-0}" <<'JS'
 'use strict';
 
 const fs = require('node:fs');
 const path = require('node:path');
 
-const [root, bump, note, hasNoteArg, dryRunArg, tagArg] = process.argv.slice(2);
+const [root, bump, note, dryRunArg, tagArg] = process.argv.slice(2);
 const tag = tagArg === '1';
-const hasUserNote = hasNoteArg === '1';
+const hasUserNote = note !== '';
 const dryRun = dryRunArg === '1';
 
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
@@ -161,7 +159,6 @@ function compareSemver(aStr, bStr) {
 }
 
 function splitLinesPreserve(text) {
-  if (!text) return [];
   return text.match(/[^\n]*\n|[^\n]+/g) || [];
 }
 
@@ -268,19 +265,10 @@ function planChangelogUpdate(changelogText, newVer, date) {
     } else if (drafted && hasUserNote) {
       const k = bodyMasked.findIndex(ln => ln.trim().toLowerCase() === '### changed');
       if (k !== -1) {
-        let end = bodyLines.length;
-        for (let j = k + 1; j < bodyLines.length; j++) {
-          if (/^\s*#/.test(bodyMasked[j])) {
-            end = j;
-            break;
-          }
-        }
         bodyLines[k] = ensureTrailingNl(bodyLines[k]);
         let at = k + 1;
-        while (at < end && !bodyLines[at].trim()) at++;
-        if (at >= end || !/^\s*(?:- |\* )/.test(bodyLines[at])) {
-          at = k + 1;
-        }
+        while (at < bodyLines.length && !bodyLines[at].trim()) at++;
+        if (!/^\s*(?:- |\* )/.test(bodyLines[at])) at = k + 1;
         bodyLines.splice(at, 0, `- ${note}\n`);
         bodyLines[bodyLines.length - 1] = ensureTrailingNl(bodyLines[bodyLines.length - 1]);
         releaseSection = `## [${newVer}] - ${date}\n\n${bodyLines.join('')}`;

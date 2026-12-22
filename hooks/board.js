@@ -30,28 +30,21 @@ function lockTimeoutMs() {
   return 5000;
 }
 
-/** Remove orphaned writeAtomic temporary files older than staleMs in dir. */
-function sweepStaleTempFiles(dir, staleMs = LOCK_STALE_MS) {
-  let entries = [];
+/** Remove orphaned writeAtomic temporary files older than LOCK_STALE_MS in dir. */
+function sweepStaleTempFiles(dir) {
+  let names = [];
   try {
-    entries = fs.readdirSync(dir);
-  } catch {
-    return 0;
-  }
-  const cutoff = Date.now() - staleMs;
-  let removed = 0;
-  for (const name of entries) {
+    names = fs.readdirSync(dir);
+  } catch {} // A ledger can still be written to a folder that cannot be listed.
+  const cutoff = Date.now() - LOCK_STALE_MS;
+  for (const name of names) {
     if (!TMP_ORPHAN_RE.test(name)) continue;
     const full = path.join(dir, name);
     try {
       const st = fs.statSync(full);
-      if (st.isFile() && st.mtimeMs < cutoff) {
-        fs.rmSync(full, { force: true });
-        removed++;
-      }
+      if (st.isFile() && st.mtimeMs < cutoff) fs.rmSync(full, { force: true });
     } catch {}
   }
-  return removed;
 }
 
 /**
@@ -59,7 +52,6 @@ function sweepStaleTempFiles(dir, staleMs = LOCK_STALE_MS) {
  * still holds that text (a writer outside the ledger lock may have changed it); returns false otherwise.
  */
 function writeAtomic(filePath, content, expected) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}.${++atomicSeq}`;
   // Keep an existing file's permissions (a 0600 ledger stays private) instead of the umask default.
   let mode;
@@ -238,7 +230,6 @@ function tasksFromLocal(text) {
     turns: num(r, 'turns'),
     agentMinutes: num(r, 'agent_minutes'),
     tokens: num(r, 'tokens_total'),
-    reuse: at(r, 'reuse_pct') === '' ? null : num(r, 'reuse_pct'),
     tests: at(r, 'tests'),
     level: at(r, 'level'),
     model: at(r, 'model'),
@@ -247,9 +238,6 @@ function tasksFromLocal(text) {
 
 function loadPonytailBoardModule(ponytailDir) {
   const { stripTypeScriptTypes } = require('module');
-  if (typeof stripTypeScriptTypes !== 'function') {
-    throw new Error('Node stripTypeScriptTypes unavailable');
-  }
   const bandDir = path.join(ponytailDir, 'hooks', 'band');
   const boardPath = path.join(bandDir, 'board.ts');
   const logoPath = path.join(bandDir, 'logo.ts');
@@ -269,7 +257,6 @@ function loadPonytailBoardModule(ponytailDir) {
     js = js
       .replace(/^import\s+\{\s*([^}]+)\s*\}\s+from\s+['"](\.\/[\w.-]+)['"]/gm, (_, names, spec) => {
         const depPath = path.join(bandDir, path.extname(spec) ? spec : spec + '.ts');
-        if (path.dirname(depPath) !== bandDir) throw new Error(`Ponytail board import outside ${bandDir}: ${spec}`);
         deps[spec] = compileTs(depPath);
         return `const { ${names.replace(/(\w+)\s+as\s+(\w+)/g, '$1: $2')} } = __deps[${JSON.stringify(spec)}];`;
       })
@@ -277,21 +264,7 @@ function loadPonytailBoardModule(ponytailDir) {
         `Object.assign(exports, { ${names.replace(/(\w+)\s+as\s+(\w+)/g, '$2: $1')} })`)
       .replace(/^export\s+const\s+(\w+)/gm, 'const $1 = exports.$1')
       .replace(/^export\s+function\s+(\w+)/gm, 'exports.$1 = $1; function $1');
-    vm.runInNewContext(js, {
-      exports,
-      __deps: deps,
-      JSON,
-      Math,
-      Date,
-      Number,
-      String,
-      Array,
-      Object,
-      RegExp,
-      Set,
-      Map,
-      encodeURIComponent,
-    });
+    vm.runInNewContext(js, { exports, __deps: deps });
     return exports;
   };
 
@@ -299,10 +272,7 @@ function loadPonytailBoardModule(ponytailDir) {
 }
 
 function serializeBoardPayload(tasks, now, templateError) {
-  return JSON.stringify({ now, tasks, templateError })
-    .replace(/</g, '\\u003c')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
+  return JSON.stringify({ now, tasks, templateError }).replace(/</g, '\\u003c');
 }
 
 /** Render a standalone HTML board when Ponytail's TypeScript board renderer is not installed. */
