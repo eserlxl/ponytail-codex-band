@@ -19,7 +19,10 @@ A local plugin that shows the tokens used in Codex sessions per project: on the 
 ```sh
 codex plugin marketplace add eserlxl/ponytail-codex-band
 codex plugin add ponytail-codex-band@ponytail-codex-band
+codex plugin marketplace upgrade ponytail-codex-band
 ```
+
+Do not leave out the last command: without it, Codex fetches the plugin once more when it starts, and the trust you give its hooks below is lost.
 
 Open a new Codex session and trust the plugin's three hooks, `Stop`, `SubagentStop` and `Interrupt`, when Codex asks you to review them or on the `/hooks` screen. They update a session's row when a turn completes or you interrupt it, and a subagent's row when it finishes. [Codex hook documentation](https://developers.openai.com/codex/hooks)
 
