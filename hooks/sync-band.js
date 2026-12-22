@@ -142,12 +142,13 @@ async function readRollout(file, endingTurn) {
     if (!title) title = eventTitle(p);
   }
   // The token_count events of a fork, or of a file begun by going back, start with what another file holds.
-  const usage = modern || (!fork && !meta?.history_base && legacy.total_tokens && legacy);
+  const usage = modern || (!fork && !meta?.history_base && legacy);
   if (!usage || !meta?.cwd || !Number.isFinite(started)) return;
   // Without a history_base a fork's file opens with the messages of the session it came from, and the message of an approval
   // review ("guardian") is an instruction that Codex wrote.
   const ownTitle = (!fork || meta.history_base) && !meta.source?.subagent?.other && title;
-  return { id, part, meta, started, model, title: ownTitle, turns: modern ? turns : legacyTurns, durations,
+  // A file without any usage still holds the turns that were stopped before their first response.
+  return { id, part, meta, started, model, title: ownTitle, turns: modern || !legacy.total_tokens ? turns : legacyTurns, durations,
     total: usage.total_tokens + offset.total_tokens, output: usage.output_tokens + offset.output_tokens,
     // Up to 0.3.4 no row came from a file begun by going back, and the counter of such a file can hold the session's true total.
     counters: part ? undefined : counters };
@@ -159,7 +160,8 @@ function sessionRow(rollouts) {
   for (const r of rollouts) if (!(copies.get(r.part)?.total >= r.total)) copies.set(r.part, r);
   const files = [...copies.values()].sort((a, b) => a.started - b.started);
   const [{ id, meta, started, counters }] = files;
-  const { model } = files.at(-1);
+  // Codex begins the next file when the user goes back, before it holds a turn.
+  const model = files.findLast(f => f.model)?.model;
   const sum = values => values.reduce((a, b) => a + b, 0);
   const turns = new Set(files.flatMap(f => [...f.turns]));
   const durations = new Map(files.flatMap(f => [...f.durations]));
@@ -210,7 +212,10 @@ function sync(rows) {
           // to 0.3.4: with the tokens a fork inherited, or the size of the context window after a request that did not fit.
           return next && (next[7] >= Number(row[7]) || next.counters?.has(Number(row[7]))) ? fit(next) : row;
         });
-        const csv = [columns, ...merged.concat([...pending.values()].map(fit)).map(row => row.map(csvField).join(','))].join('\n') + '\n';
+        // A session without tokens gets no row of its own; its count only corrects one that is there.
+        const added = [...pending.values()].filter(row => row[7]);
+        if (!merged.length && !added.length) break;
+        const csv = [columns, ...merged.concat(added.map(fit)).map(row => row.map(csvField).join(','))].join('\n') + '\n';
         if (csv === contents || writeAtomic(file, csv, contents)) break;
         if (attempt === 5) throw new Error('Ledger kept changing during the write: ' + file);
       }
@@ -231,7 +236,9 @@ async function main(args) {
         console.error(`skip ${file}: ${error.message}`);
       }
     }
-    console.log(JSON.stringify({ sessions: sessions.size, ...sync([...sessions.values()].map(sessionRow)) }));
+    const rows = [...sessions.values()].map(sessionRow);
+    for (const row of rows) if (!row[7]) console.error(`skip ${row[0]}: no token usage`);
+    console.log(JSON.stringify({ sessions: rows.filter(row => row[7]).length, ...sync(rows) }));
   } else if (!args.length && !process.stdin.isTTY) {
     let input = '';
     process.stdin.setEncoding('utf8');
@@ -244,7 +251,7 @@ async function main(args) {
     const rollouts = [];
     for (const file of new Set([transcript, ...(later ? rolloutFiles(`rollout-*-${id}*.jsonl`) : [])]))
       rollouts.push(await readRollout(file, hook.turn_id));
-    if (rollouts.some(Boolean)) sync([sessionRow(rollouts.filter(Boolean))]);
+    if (rollouts.some(rollout => rollout?.total)) sync([sessionRow(rollouts.filter(Boolean))]);
   } else if (args.length === 1 && args[0] === '--help') {
     console.log('node hooks/sync-band.js --import   Import local Codex history into Ponytail Band');
   } else throw new Error('Expected --import, --help or a hook event on stdin');
