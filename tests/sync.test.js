@@ -614,9 +614,9 @@ test('history import keeps a ledger header that Ponytail extended and pads its r
   ];
   fs.mkdirSync(path.join(dir, 'sessions'));
   fs.writeFileSync(path.join(dir, 'sessions', `rollout-${id}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n');
-  // Ponytail 5.4.0 writes its header with a trailing import_usage column.
-  const header = CSV_HEADER + ',import_usage';
-  const claude = 'claude-1,2026-01-01 00:00,demo,Claude task,0.5,1,1.0,10,5,,,,,,,Claude,v1.abc';
+  // Ponytail 5.4.0 writes its header with a trailing import_usage column. The last one is the user's own.
+  const header = CSV_HEADER + ',import_usage,"Budget (""USD"", max)"';
+  const claude = 'claude-1,2026-01-01 00:00,demo,Claude task,0.5,1,1.0,10,5,,,,,,,Claude,v1.abc,12';
   const ledger = path.join(dir, 'demo.csv');
   fs.writeFileSync(ledger, `${header}\n${claude}\n`);
 
@@ -628,7 +628,7 @@ test('history import keeps a ledger header that Ponytail extended and pads its r
   assert.equal(lines[1], claude);
   const rows = parseCsvLocal(lines.join('\n')).slice(1);
   assert.equal(rows[1][0], `codex-${id}`);
-  assert.equal(rows[1].length, 17);
+  assert.equal(rows[1].length, 18);
   assert.equal(rows[1][16], '');
 
   // The padded row compares equal, so a second import leaves the file alone.

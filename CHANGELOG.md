@@ -10,6 +10,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ### Fixed
 - While `board-threads.json` is missing or damaged, the board lists the sessions of every tool under their projects. Only Ponytail in Claude Code creates that file; until it did, a sync put those of Claude and Antigravity under "Unassigned".
+- A column of your own in a ledger keeps a name with a comma or a quote. Before, the next sync wrote the name without quotes: the columns shifted, and after a quote no row of the file could be read.
 - A folder whose name ends in `.csv` in the ledger folder no longer keeps the board from being rebuilt.
 
 ## [0.4.0] - 2026-12-22
