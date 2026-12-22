@@ -102,6 +102,9 @@ if [ -z "$DRY_RUN" ] && [ "${ALLOW_DIRTY:-0}" != "1" ]; then
   fi
 fi
 
+# The commit is made below: this shell has to outlive it, to tag it or say that the tag is missing. A closed terminal (HUP)
+# may still end it, since nobody would see the message; node then restores the files.
+[ -z "$TAG" ] || trap : INT TERM
 node - "$ROOT" "$BUMP" "$NOTE" "${DRY_RUN:-0}" "${TAG:-0}" <<'JS'
 'use strict';
 
@@ -399,14 +402,14 @@ const updates = [
 ];
 
 const written = [];
+// Ctrl-C at the signing prompt or a closed terminal ends git; this process lives on to finish the writes or restore the files.
+for (const signal of ['SIGINT', 'SIGHUP', 'SIGTERM']) process.on(signal, () => {});
 try {
   for (const [targetPath, content, mode] of updates) {
     atomicWriteFile(targetPath, content, mode);
     written.push(targetPath);
   }
   if (tag) {
-    // Ctrl-C at the signing prompt or a closed terminal ends git; this process lives on to restore the files.
-    for (const signal of ['SIGINT', 'SIGHUP', 'SIGTERM']) process.on(signal, () => {});
     const git = (...args) => spawnSync('git', ['-C', root, ...args, '--', ...written], { stdio: 'inherit' }).status;
     // git can also be stopped after it has made the commit, in a post-commit hook: then there is nothing to restore.
     if (git('commit', '-q', '-m', `Release ${newVersion}`) !== 0 && git('diff', '--quiet', 'HEAD') !== 0) throw new Error('git commit failed');

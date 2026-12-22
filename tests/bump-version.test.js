@@ -388,23 +388,29 @@ fs.renameSync = (source, destination) => {
       assert.equal(git('log', '-1', '--format=%s'), `Release ${version}`);
     }
 
-    // A Ctrl-C after git has made the commit undoes nothing.
+    // A signal after git has made the commit undoes nothing, and the tag follows.
     git('config', 'tag.gpgSign', 'false');
     const postCommit = path.join(path.dirname(hook), 'post-commit');
-    fs.writeFileSync(postCommit, '#!/bin/sh\nkill -INT 0\n', { mode: 0o755 });
-    const late = tagFx.run(['patch', '--tag'], gitEnv);
-    assert.equal(late.status, 0, late.stderr);
-    assert.equal(JSON.parse(tagFx.readState().pkgRaw).version, '0.1.4');
-    assert.equal(git('describe', '--exact-match'), 'v0.1.4');
-    assert.equal(git('status', '--porcelain'), '');
+    for (const [signal, version] of [['INT', '0.1.4'], ['TERM', '0.1.5']]) {
+      fs.writeFileSync(postCommit, `#!/bin/sh\nkill -${signal} 0\n`, { mode: 0o755 });
+      const late = tagFx.run(['patch', '--tag'], gitEnv);
+      assert.equal(late.status, 0, late.stderr);
+      assert.equal(JSON.parse(tagFx.readState().pkgRaw).version, version);
+      assert.equal(git('describe', '--exact-match'), 'v' + version);
+      assert.equal(git('status', '--porcelain'), '');
+    }
     fs.rmSync(postCommit);
 
     // Where commits are signed, so is the tag. A stand-in signs here, so no key is needed.
     git('config', 'commit.gpgSign', 'true');
     fs.writeFileSync(gpg, '#!/bin/sh\ncat > /dev/null\nprintf "\\n[GNUPG:] SIG_CREATED \\n" >&2\necho stand-in signature\n');
-    const signed = tagFx.run(['patch', '--tag'], gitEnv);
+    // A Ctrl-C between two writes does not leave the version files half changed: the release goes on.
+    const shim = path.join(tagFx.dir, '.git', 'interrupt.js');
+    fs.writeFileSync(shim, `const fs = require('fs'), rename = fs.renameSync;
+fs.renameSync = (...args) => { rename(...args); fs.renameSync = rename; process.kill(process.pid, 'SIGINT'); };\n`);
+    const signed = tagFx.run(['patch', '--tag'], { ...gitEnv, NODE_OPTIONS: `--require "${shim}"` });
     assert.equal(signed.status, 0, signed.stderr);
-    assert.match(git('cat-file', 'tag', 'v0.1.5'), /^stand-in signature$/m);
+    assert.match(git('cat-file', 'tag', 'v0.1.6'), /^stand-in signature$/m);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
