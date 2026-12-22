@@ -14,6 +14,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - A subagent is titled by its task name, such as `Codex · spec_review`, and Codex's internal agents by their kind and ID, such as `Codex · guardian 1a2b3c4d`; before, both showed only the ID. A fork whose file holds only its own messages is titled by its first prompt. A prompt sent from the IDE extension is titled by the request itself instead of the context block in front of it.
 
 ### Fixed
+- A session begun by an older Codex keeps its real count after a request that exceeded the context window. Codex puts the size of the window into its counter then, and the plugin recorded that number instead: 258,600 tokens for a session that used 300.
 - Hooks that start at the same moment, such as those of several subagents, no longer hold the ledger lock together after Ponytail 5.4.0 has written; a row could get lost.
 - In a folder it cannot write, such as in Codex's sandbox, an import fails at once with the real error. Before, it could wait 5 seconds and blame the ledger lock. After a full disk, the next sync works as soon as there is space again.
 - A sync keeps a row whose title holds a bare carriage return, as old Ponytail versions wrote them. Before, it cut that row in two for good, and the task was missing from the board.

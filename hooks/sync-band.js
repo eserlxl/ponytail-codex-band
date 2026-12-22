@@ -69,11 +69,14 @@ function sessionName({ id, agent_path: agentPath, source }) {
 async function readRollout(file, endingTurn) {
   const [, id, part = ''] = path.basename(file).match(rolloutName) || [];
   if (!id) return;
-  let meta, started, model, title, modern, legacy, fork = false;
+  let meta, started, model, title, modern, fork = false;
   const turns = new Set();
   const legacyTurns = new Set();
   const durations = new Map();
   const offset = { total_tokens: 0, output_tokens: 0 };
+  // The token_count events so far, added up, and the last of them.
+  const legacy = { ...offset };
+  let count = { ...offset };
   const lines = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
   for await (const line of lines) {
     let record;
@@ -92,7 +95,7 @@ async function readRollout(file, endingTurn) {
           const before = p.thread_token_usage[field] - p.usage[field];
           // The counter of a fork, or of a file begun by going back, goes on from turns that another file holds. In a session
           // begun by an older Codex it leaves out the turns that have only token_count events.
-          offset[field] = fork || meta?.history_base ? -before : Math.max(0, (legacy?.[field] || 0) - before);
+          offset[field] = fork || meta?.history_base ? -before : Math.max(0, legacy[field] - before);
         }
         if (offset.total_tokens > 0) for (const turn of legacyTurns) turns.add(turn);
       }
@@ -101,7 +104,12 @@ async function readRollout(file, endingTurn) {
     }
     if (record.type === 'turn_context') model = p.model || model;
     if (record.type !== 'event_msg') continue;
-    if (p.type === 'token_count' && validUsage(p.info?.total_token_usage)) legacy = p.info.total_token_usage;
+    if (p.type === 'token_count' && validUsage(p.info?.total_token_usage)) {
+      const next = p.info.total_token_usage;
+      // When a request exceeds the context window, Codex puts the window size in the total and zero in the rest: not usage.
+      if (next.input_tokens || next.output_tokens) for (const field in legacy) legacy[field] += next[field] - count[field];
+      count = next;
+    }
     if (p.type === 'task_started' && p.turn_id) {
       legacyTurns.add(p.turn_id);
       // Codex records a turn's duration only after its hooks return, so the ending turn is timed from its start.
@@ -111,7 +119,7 @@ async function readRollout(file, endingTurn) {
       durations.set(p.turn_id, p.duration_ms);
     if (!title) title = eventTitle(p);
   }
-  const usage = modern || (!fork && legacy);
+  const usage = modern || (!fork && legacy.total_tokens && legacy);
   if (!usage || !meta?.cwd || !Number.isFinite(started)) return;
   // Without a history_base a fork's file opens with the messages of the session it came from.
   return { id, part, meta, started, model, title: (!fork || meta.history_base) && title, turns: modern ? turns : legacyTurns, durations,
