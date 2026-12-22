@@ -12,9 +12,9 @@ const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 // in a new file, rollout-<time>-<thread>_<rollout>.jsonl.
 const rolloutName = /([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(_[\da-f-]{36})?\.jsonl$/i;
 
-/** Every complete Ponytail install in the Claude Code and Codex caches, newest first. */
+/** Every Ponytail install in the Claude Code and Codex caches, newest first. */
 function ponytailInstalls() {
-  // Use the newest complete install from either cache. Claude Code renders the same board.html with its own
+  // The newest complete install from either cache is used. Claude Code renders the same board.html with its own
   // copy, so on equal versions its copy wins and the board layout does not flip with the last writer.
   const found = [];
   for (const home of [process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), codexHome]) {
@@ -24,10 +24,10 @@ function ponytailInstalls() {
     for (const name of names) {
       const dir = path.join(cache, name);
       // The board loader needs logo.ts too; a partial install would fall back to the standalone board.
-      if (!['board.ts', 'logo.ts'].every(f => fs.existsSync(path.join(dir, 'hooks/band', f)))) continue;
+      const complete = ['board.ts', 'logo.ts'].every(f => fs.existsSync(path.join(dir, 'hooks/band', f)));
       let version = name;
       try { version = String(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version || name); } catch {}
-      found.push({ dir, version });
+      found.push({ dir, version, complete });
     }
   }
   // shortcut: a numeric compare ranks 1.0.0-rc.1 above 1.0.0; Ponytail publishes no pre-releases, use SemVer precedence if it starts.
@@ -35,7 +35,7 @@ function ponytailInstalls() {
 }
 
 function installedPonytail() {
-  return process.env.PONYTAIL_PLUGIN_DIR || ponytailInstalls()[0]?.dir;
+  return process.env.PONYTAIL_PLUGIN_DIR || ponytailInstalls().find(install => install.complete)?.dir;
 }
 
 function validUsage(value) {

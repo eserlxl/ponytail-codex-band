@@ -8,16 +8,16 @@ npm run compat
 
 ## What the check runs
 
-For every complete Ponytail install the plugin would use (see [How it works](how-it-works.md#paths-and-environment)), or only `PONYTAIL_PLUGIN_DIR` when it is set, it prints one `PASS` or `FAIL` line per check. If a file has moved or a Ponytail function throws, the line `FAIL ... checks stopped` gives the error, and the next install is still checked.
+For every complete Ponytail install (see [How it works](how-it-works.md#paths-and-environment)) and for the newest one even if its board files are missing, or only for `PONYTAIL_PLUGIN_DIR` when it is set, it prints one `PASS` or `FAIL` line per check. If a file has moved or a Ponytail function throws, the line `FAIL ... checks stopped` gives the error, and the next install is still checked.
 
 | Check | Passes when |
 |--|--|
 | board template loads | the loader compiles Ponytail's `hooks/band/board.ts` with its imports, and an import renders with renderer `ponytail` |
 | ledger header and rows | Ponytail's `CSV_HEADER` (in `hooks/band/metrics.ts`) equals ours or extends it with more columns; in one ledger, a row from Ponytail's writer and a row from `--import` both stay, the header is kept, and Ponytail's own `tasksFrom` reads both back |
-| board index | the board shows the imported session under its project through the entry the plugin adds to `board-threads.json`, and that entry is still there after Ponytail's own scan (`indexThreads` in `hooks/band/threads.js`) |
+| board index | Ponytail's own `navigation` (in `hooks/band/navigation.mjs`) lists the imported session under its project, through the entry the plugin adds to `board-threads.json`, and that entry is still there after Ponytail's own scan (`indexThreads` in `hooks/band/threads.js`) |
 | lock interop | two processes using Ponytail's `upsertLedger` and two using this plugin's writer add 20 rows each to one ledger: all 80 rows remain and no `*.tmp.*` file is left |
 
-The index check is skipped for an install without `hooks/band/threads.js`, and the lock check for one without `hooks/band/ledger.js` (Ponytail before 5.4.0). The temp-file condition catches a writer that leaks temp files; it does not exercise the sweep that removes temp files of a crashed writer, which the tests cover. The check reads the installs and writes only to temp directories it removes. It exits 1 on any `FAIL` and 0, with a `no Ponytail install found` line, when nothing is installed. It is not part of `npm test`, which must not depend on what this host has installed.
+For a Ponytail before 5.4.0, whose header equals ours, the index check is skipped if there is no `hooks/band/threads.js`, and the lock check if there is no `hooks/band/ledger.js`. The temp-file condition catches a writer that leaks temp files; it does not exercise the sweep that removes temp files of a crashed writer, which the tests cover. The check reads the installs and writes only to temp directories it removes. It exits 1 on any `FAIL` or if it ends before the last check, and 0, with a `no Ponytail install found` line, when nothing is installed. It is not part of `npm test`, which must not depend on what this host has installed.
 
 ## What the plugin relies on
 
