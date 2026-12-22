@@ -283,9 +283,10 @@ test('history import skips unreadable rollout entries and imports valid sessions
     { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 100, output_tokens: 20 } } } },
   ];
   fs.writeFileSync(path.join(sessions, `rollout-${id}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n');
-  // A session that never used a token.
-  fs.writeFileSync(path.join(sessions, 'rollout-00000000-0000-0000-0000-00000000000c.jsonl'), JSON.stringify(
-    { type: 'session_meta', payload: { id: id.slice(0, -1) + 'c', cwd: '/work/unused', timestamp: '2026-01-01T00:00:00Z' } }) + '\n');
+  // A session that never used a token, and two whose header lacks the folder or a readable start.
+  for (const [last, cwd, timestamp] of [['c', '/work/unused', '2026-01-01T00:00:00Z'], ['d', undefined, '2026-01-01T00:00:00Z'], ['e', '/work/demo', 'soon']])
+    fs.writeFileSync(path.join(sessions, `rollout-${id.slice(0, -1) + last}.jsonl`), JSON.stringify(
+      { type: 'session_meta', payload: { id: id.slice(0, -1) + last, cwd, timestamp } }) + '\n');
 
   const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
 
@@ -294,9 +295,11 @@ test('history import skips unreadable rollout entries and imports valid sessions
   assert.equal(result.sessions, 1);
   assert.equal(result.totalTasks, 1);
   const warnings = res.stderr.trim().split('\n');
-  assert.equal(warnings.length, 2);
+  assert.equal(warnings.length, 4);
   assert.match(warnings[0], /^skip .*rollout-00000000-0000-0000-0000-00000000000a\.jsonl: EISDIR/);
-  assert.equal(warnings[1], 'skip codex-00000000-0000-0000-0000-00000000000c: no token usage');
+  assert.match(warnings[1], /^skip .*rollout-00000000-0000-0000-0000-00000000000d\.jsonl: no session header$/);
+  assert.match(warnings[2], /^skip .*rollout-00000000-0000-0000-0000-00000000000e\.jsonl: no session header$/);
+  assert.equal(warnings[3], 'skip codex-00000000-0000-0000-0000-00000000000c: no token usage of its own');
   assert.deepEqual(fs.readdirSync(dir).filter(name => name.endsWith('.csv')), ['demo.csv']);
   const rows = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'));
   assert.equal(rows.length, 2);
@@ -340,7 +343,7 @@ test('a session counts what its own rollout files add: after going back, in a fo
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
   const run = (args, input) => execFileSync(process.execPath, ['--no-warnings', script, ...args], { env, input, timeout: 5000, encoding: 'utf8' });
-  const [root, second, third, fourth, fork, old, long, none, titled, cut, redone, restarted, copied] = ['a1', 'a2', 'a7', 'a8', 'a3', 'a4', 'a5', 'a6', 'a9', 'aa', 'ab', 'ac', 'ad'].map(n => '00000000-0000-0000-0000-0000000000' + n);
+  const [root, second, third, fourth, fork, old, long, none, titled, cut, redone, restarted, copied, edited, unknown] = ['a1', 'a2', 'a7', 'a8', 'a3', 'a4', 'a5', 'a6', 'a9', 'aa', 'ab', 'ac', 'ad', 'ae', 'af'].map(n => '00000000-0000-0000-0000-0000000000' + n);
   const usage = total => ({ total_tokens: total, output_tokens: total / 5 });
   const spend = (id, turn, total, own = 100) => ({ type: 'token_usage_record', payload: { thread_id: id, turn_id: turn, usage: usage(own), thread_token_usage: usage(total) } });
   const event = payload => ({ type: 'event_msg', payload });
@@ -356,6 +359,8 @@ test('a session counts what its own rollout files add: after going back, in a fo
     .map(row => [row[0].slice(6), row[3], ...row.slice(5, 9), row[15]]);
   const ended = (turn, minutes) => event({ type: 'task_complete', turn_id: turn, duration_ms: minutes * 60000 });
   const prompt = (text, model) => [{ type: 'turn_context', payload: { model } }, event({ type: 'user_message', message: text })];
+  const start = turn => event({ type: 'task_started', turn_id: turn });
+  const stop = turn => event({ type: 'turn_aborted', turn_id: turn, duration_ms: 60000 });
 
   // Three turns, then back to the second prompt and one more turn: Codex goes on in a second file, from the turn it kept.
   rollout('sessions', 0, root, {}, [...prompt('First prompt', 'gpt-1'), spend(root, 'r1', 100), ended('r1', 1), spend(root, 'r2', 200), spend(root, 'r3', 300)]);
@@ -365,8 +370,8 @@ test('a session counts what its own rollout files add: after going back, in a fo
   // Then back to the first prompt: that file starts from nothing.
   const last = rollout('sessions', 2, `${root}_${third}`, {}, [...prompt('Edited again', 'gpt-2'), spend(root, 'r5', 100), ended('r5', 2), ...prompt('Last', 'gpt-3'), spend(root, 'r6', 200)]);
   // Back a third time, and stopped before the first response: Codex has only noted the count of the turns it kept.
-  const stopped = rollout('sessions', 3, `${root}_${fourth}`, back, [count(100)]);
-  const rootRow = [root, 'First prompt', '6', '3.0', '600', '120', 'Codex · gpt 3'];
+  const stopped = rollout('sessions', 3, `${root}_${fourth}`, back, [start('r7'), count(100), stop('r7')]);
+  const rootRow = [root, 'First prompt', '7', '4.0', '600', '120', 'Codex · gpt 3'];
   run([], JSON.stringify({ hook_event_name: 'Stop', session_id: root, transcript_path: last }));
   assert.deepEqual(rows(), [rootRow]); // Read from the last file first, then from the others.
   run([], JSON.stringify({ hook_event_name: 'Interrupt', session_id: root, transcript_path: stopped }));
@@ -376,7 +381,7 @@ test('a session counts what its own rollout files add: after going back, in a fo
   // Two turns in a fork, whose counter goes on from the 300 tokens it inherited; up to 0.3.4 they were in its row too.
   // Its first response reported no tokens, and its last turn was interrupted before the first response.
   rollout('sessions', 2, fork, { forked_from_id: root, history_base: { thread_id: root } }, [spend(fork, 'f1', 300, 0), spend(fork, 'f1', 400), spend(fork, 'f2', 500),
-    event({ type: 'task_started', turn_id: 'f3' }), event({ type: 'turn_aborted', turn_id: 'f3', duration_ms: 60000 })]);
+    start('f3'), stop('f3')]);
   fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${fork},,demo,,,2,0.0,500,100,,,,,,,\n`);
   // An old fork row that counted more than its file holds now, inherited tokens included.
   rollout('sessions', 7, cut, { forked_from_id: root, history_base: { thread_id: root } }, [spend(cut, 'c1', 400)]);
@@ -389,7 +394,6 @@ test('a session counts what its own rollout files add: after going back, in a fo
   const first = rollout('sessions', 8, redone, {}, [spend(redone, 'd1', 100)]);
   rollout('sessions', 9, `${redone}_${second}`, { history_base: { thread_id: redone } }, [spend(redone, 'd2', 200)]);
   // One turn under a Codex that wrote only token_count events, then one under a newer Codex.
-  const start = turn => event({ type: 'task_started', turn_id: turn });
   // A request that exceeds the context window: Codex puts the window size in the count, and goes on from there.
   const full = event({ type: 'token_count', info: { total_token_usage: { total_tokens: 9000, input_tokens: 0, output_tokens: 0 } } });
   const afterFull = event({ type: 'token_count', info: { total_token_usage: { total_tokens: 9100, input_tokens: 80, output_tokens: 20 } } });
@@ -398,7 +402,7 @@ test('a session counts what its own rollout files add: after going back, in a fo
   rollout('sessions', 5, none, {}, [start('n1'), full]);
   // A first prompt that did not fit, then one stopped before its answer, both left behind by going back to the start: the first
   // file spent nothing. The user went back once more and has written nothing since.
-  rollout('sessions', 5, restarted, {}, [...prompt('Too long', 'gpt-1'), start('s1'), full, start('s2'), event({ type: 'turn_aborted', turn_id: 's2', duration_ms: 60000 })]);
+  rollout('sessions', 5, restarted, {}, [...prompt('Too long', 'gpt-1'), start('s1'), full, start('s2'), stop('s2')]);
   rollout('sessions', 6, `${restarted}_${second}`, {}, [...prompt('Shorter', 'gpt-2'), spend(restarted, 's3', 100)]);
   rollout('sessions', 7, `${restarted}_${third}`, {}, []);
   // A file that opens with a copy of the parent's turns: one stopped there, the one that was cut off to start this session, then
@@ -406,6 +410,12 @@ test('a session counts what its own rollout files add: after going back, in a fo
   const aborted = (turn, hour, extra) => event({ type: 'turn_aborted', turn_id: turn, started_at: Date.parse(`2026-01-01T0${hour}:00:00Z`) / 1000, ...extra });
   rollout('sessions', 8, copied, { forked_from_id: root, timestamp: '2026-01-01T08:00:00.900Z' }, [{ type: 'session_meta', payload: { id: root } }, start('p1'), aborted('p1', 7, { duration_ms: 60000 }),
     start('p2'), aborted('p2', 8), spend(copied, 'k1', 100), start('k2'), aborted('k2', 8, { duration_ms: 60000 })]);
+  // A fork whose first prompt was stopped and then edited: its first file spent nothing, and starts with the parent's count.
+  rollout('sessions', 7, edited, { forked_from_id: root, history_base: { thread_id: root } }, [...prompt('Stopped', 'gpt-1'), start('e1'), count(300), stop('e1')]);
+  rollout('sessions', 8, `${edited}_${second}`, { forked_from_id: root, history_base: { thread_id: edited } }, [...prompt('Edited', 'gpt-2'), spend(edited, 'e2', 400)]);
+  // A fork by an older Codex, whose file does not tell what it used itself: its row stays as 0.3.4 recorded it.
+  rollout('sessions', 9, unknown, { forked_from_id: root }, [start('u1'), count(300)]);
+  fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${unknown},,demo,,,1,0.0,300,60,,,,,,,Codex\n`);
   // What 0.3.4 recorded for these three.
   for (const id of [long, none, restarted]) fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${id},,demo,,,1,0.0,9000,0,,,,,,,Codex\n`);
   run(['--import']);
@@ -416,15 +426,17 @@ test('a session counts what its own rollout files add: after going back, in a fo
   const restartedRow = [restarted, 'Too long', '2', '1.0', '100', '20', 'Codex · gpt 2'];
   const titledRow = [titled, 'Another way', '3', '0.0', '300', '60', 'Codex'];
   const copiedRow = [copied, 'Codex · ' + copied.slice(-8), '2', '1.0', '100', '20', 'Codex'];
+  const editedRow = [edited, 'Stopped', '2', '1.0', '100', '20', 'Codex · gpt 2'];
+  const unknownRow = [unknown, '', '1', '0.0', '300', '60', 'Codex'];
   const redoneRow = [redone, 'Codex · ' + redone.slice(-8), '2', '0.0', '200', '40', 'Codex'];
-  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, longRow, noneRow, restartedRow, oldRow('0.0'), redoneRow, copiedRow]);
+  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, unknownRow, longRow, noneRow, restartedRow, oldRow('0.0'), editedRow, redoneRow, copiedRow]);
 
   // With one of its files gone a session adds up to less, so its row stays; at an equal count the newer reading counts.
   for (const folder of ['sessions', 'archived_sessions']) fs.rmSync(path.join(dir, folder, path.basename(later)));
   fs.rmSync(first);
   fs.appendFileSync(oldFile, JSON.stringify(event({ type: 'task_complete', turn_id: 'o1', duration_ms: 60000 })) + '\n');
   run(['--import']);
-  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, longRow, noneRow, restartedRow, oldRow('1.0'), redoneRow, copiedRow]);
+  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, unknownRow, longRow, noneRow, restartedRow, oldRow('1.0'), editedRow, redoneRow, copiedRow]);
 });
 
 test('history import reads dated folders into the default ledger folder and writes whole rows and a readable board', t => {

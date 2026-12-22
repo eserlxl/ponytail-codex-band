@@ -144,16 +144,18 @@ async function readRollout(file, endingTurn) {
       durations.set(p.turn_id, p.duration_ms);
     if (!title) title = eventTitle(p);
   }
+  if (!meta?.cwd || !Number.isFinite(started)) return;
   // The token_count events of a fork, or of a file begun by going back, start with what another file holds.
-  const usage = modern || (!fork && !meta?.history_base && legacy);
-  if (!usage || !meta?.cwd || !Number.isFinite(started)) return;
+  if (fork || meta.history_base) legacy.total_tokens = legacy.output_tokens = 0;
+  const usage = modern || legacy;
   // Copied messages are another session's, and the message of an approval review ("guardian") is an instruction that Codex wrote.
   const ownTitle = !copied && !meta.source?.subagent?.other && title;
   // A file without any usage still holds the turns that were stopped before their first response.
   return { id, part, meta, started, model, title: ownTitle, turns: modern || !legacy.total_tokens ? turns : legacyTurns, durations,
     total: usage.total_tokens + offset.total_tokens, output: usage.output_tokens + offset.output_tokens,
     // Up to 0.3.4 no row came from a file begun by going back, and the counter of such a file can hold the session's true total.
-    counters: part ? undefined : counters };
+    // Nor is the row of a fork corrected when its file does not tell what the fork itself used.
+    counters: part || (fork && !modern) ? undefined : counters };
 }
 
 /** The ledger row of one session: its files added up, each once, from the copy with the most tokens. */
@@ -233,14 +235,14 @@ async function main(args) {
     for (const file of rolloutFiles('rollout-*.jsonl')) {
       try {
         const rollout = await readRollout(file);
-        if (!rollout) throw new Error('no session with token usage of its own');
+        if (!rollout) throw new Error('no session header');
         sessions.set(rollout.id, [...sessions.get(rollout.id) || [], rollout]);
       } catch (error) {
         console.error(`skip ${file}: ${error.message}`);
       }
     }
     const rows = [...sessions.values()].map(sessionRow);
-    for (const row of rows) if (!row[7]) console.error(`skip ${row[0]}: no token usage`);
+    for (const row of rows) if (!row[7]) console.error(`skip ${row[0]}: no token usage of its own`);
     console.log(JSON.stringify({ sessions: rows.filter(row => row[7]).length, ...sync(rows) }));
   } else if (!args.length && !process.stdin.isTTY) {
     let input = '';
