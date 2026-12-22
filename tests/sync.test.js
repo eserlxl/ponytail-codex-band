@@ -183,6 +183,53 @@ test('history import keeps one row per session, with the highest count of an act
   ]);
 });
 
+test('a session counts what its own rollout files add: after going back, in a fork, and when an older Codex began it', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
+  const run = (args, input) => execFileSync(process.execPath, ['--no-warnings', script, ...args], { env, input, timeout: 5000, encoding: 'utf8' });
+  const [root, second, fork, old] = ['a1', 'a2', 'a3', 'a4'].map(n => '00000000-0000-0000-0000-0000000000' + n);
+  const usage = total => ({ total_tokens: total, output_tokens: total / 5 });
+  const spend = (id, turn, total) => ({ type: 'token_usage_record', payload: { thread_id: id, turn_id: turn, usage: usage(100), thread_token_usage: usage(total) } });
+  const event = payload => ({ type: 'event_msg', payload });
+  const count = total => event({ type: 'token_count', info: { total_token_usage: usage(total) } });
+  function rollout(folder, hour, name, meta, records) {
+    const file = path.join(dir, folder, `rollout-2026-01-01T0${hour}-00-00-${name}.jsonl`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const payload = { id: name.slice(0, 36), cwd: '/work/demo', timestamp: `2026-01-01T0${hour}:00:00Z`, ...meta };
+    fs.writeFileSync(file, [{ type: 'session_meta', payload }, ...records].map(r => JSON.stringify(r)).join('\n') + '\n');
+    return file;
+  }
+  const rows = () => parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8')).slice(1)
+    .map(row => [row[0].slice(6), row[3], ...row.slice(5, 9), row[15]]);
+  const prompt = (text, model) => [{ type: 'turn_context', payload: { model } }, event({ type: 'user_message', message: text })];
+
+  // Three turns, then back to the second prompt and one more turn: Codex goes on in a second file, from the turn it kept.
+  rollout('sessions', 0, root, {}, [...prompt('First prompt', 'gpt-1'), spend(root, 'r1', 100), spend(root, 'r2', 200), spend(root, 'r3', 300)]);
+  const back = { history_base: { thread_id: root } };
+  const later = rollout('sessions', 1, `${root}_${second}`, back, [...prompt('Edited prompt', 'gpt-2'), spend(root, 'r4', 200)]);
+  rollout('archived_sessions', 1, `${root}_${second}`, back, [spend(root, 'r4', 200)]);
+  run([], JSON.stringify({ hook_event_name: 'Stop', session_id: root, transcript_path: later }));
+  const rootRow = [root, 'First prompt', '4', '0.0', '400', '80', 'Codex · gpt 2'];
+  assert.deepEqual(rows(), [rootRow]);
+
+  // Two turns in a fork, whose counter goes on from the 300 tokens it inherited; up to 0.3.4 they were in its row too.
+  rollout('sessions', 2, fork, { forked_from_id: root, history_base: { thread_id: root } }, [spend(fork, 'f1', 400), spend(fork, 'f2', 500)]);
+  fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${fork},,demo,,,2,0.0,500,100,,,,,,,\n`);
+  // One turn under a Codex that wrote only token_count events, then one under a newer Codex.
+  const oldFile = rollout('sessions', 3, old, {}, [event({ type: 'task_started', turn_id: 'o1' }), count(100), event({ type: 'task_started', turn_id: 'o2' }), spend(old, 'o2', 100), count(200)]);
+  run(['--import']);
+  const forkRow = [fork, 'Codex · ' + fork.slice(-8), '2', '0.0', '200', '40', 'Codex'];
+  const oldRow = minutes => [old, 'Codex · ' + old.slice(-8), '2', minutes, '200', '40', 'Codex'];
+  assert.deepEqual(rows(), [rootRow, forkRow, oldRow('0.0')]);
+
+  // With its later file gone the first session adds up to less, so its row stays; at an equal count the newer reading counts.
+  for (const folder of ['sessions', 'archived_sessions']) fs.rmSync(path.join(dir, folder, path.basename(later)));
+  fs.appendFileSync(oldFile, JSON.stringify(event({ type: 'task_complete', turn_id: 'o1', duration_ms: 60000 })) + '\n');
+  run(['--import']);
+  assert.deepEqual(rows(), [rootRow, forkRow, oldRow('1.0')]);
+});
+
 test('history import keeps rows another writer adds while the ledger is merged', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

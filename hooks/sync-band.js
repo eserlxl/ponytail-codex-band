@@ -9,7 +9,9 @@ const { CSV_HEADER, defaultLedgerDir, formatStamp, parseCsvLocal, csvField,
   rebuildBoardHtml, withLedgerLock, writeAtomic } = require('./board');
 
 const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
-const uuid = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+// rollout-<time>-<thread>.jsonl. When the user goes back to an earlier prompt, Codex continues the same thread
+// in a new file, rollout-<time>-<thread>_<rollout>.jsonl.
+const rolloutName = /([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(_[\da-f-]{36})?\.jsonl$/i;
 
 /** Every complete Ponytail install in the Claude Code and Codex caches, newest first. */
 function ponytailInstalls() {
@@ -55,13 +57,15 @@ function eventTitle(p) {
   return raw ? Array.from(raw.trim().replace(/\s+/g, ' ')).slice(0, 100).join('') : '';
 }
 
-async function readSession(file) {
-  const id = path.basename(file, '.jsonl').match(uuid)?.[0];
+/** What one rollout file adds to its session. */
+async function readRollout(file) {
+  const [, id, part = ''] = path.basename(file).match(rolloutName) || [];
   if (!id) return;
   let meta, started, model, title, modern, legacy, fork = false;
   const turns = new Set();
   const legacyTurns = new Set();
   const durations = new Map();
+  const offset = { total_tokens: 0, output_tokens: 0 };
   const lines = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
   for await (const line of lines) {
     let record;
@@ -75,6 +79,15 @@ async function readSession(file) {
       fork ||= Boolean(p.forked_from_id);
     }
     if (record.type === 'token_usage_record' && p.thread_id === id && validUsage(p.thread_token_usage)) {
+      if (!modern && validUsage(p.usage)) {
+        for (const field of ['total_tokens', 'output_tokens']) {
+          const before = p.thread_token_usage[field] - p.usage[field];
+          // The counter of a fork, or of a file begun by going back, goes on from turns that another file holds. In a session
+          // begun by an older Codex it leaves out the turns that have only token_count events.
+          offset[field] = fork || meta?.history_base ? -before : Math.max(0, (legacy?.[field] || 0) - before);
+        }
+        if (offset.total_tokens > 0) for (const turn of legacyTurns) turns.add(turn);
+      }
       modern = p.thread_token_usage;
       if (p.turn_id) turns.add(p.turn_id);
     }
@@ -88,13 +101,36 @@ async function readSession(file) {
   }
   const usage = modern || (!fork && legacy);
   if (!usage || !meta?.cwd || !Number.isFinite(started)) return;
-  const project = path.basename(meta.cwd) || 'codex';
-  const counted = modern ? turns : legacyTurns;
-  const ms = [...counted].filter(t => durations.has(t)).map(t => durations.get(t));
-  return [`codex-${id}`, formatStamp(started), project, (!fork && title) || `Codex · ${id.slice(-8)}`,
+  return { id, part, cwd: meta.cwd, started, model, title: !fork && title, turns: modern ? turns : legacyTurns, durations,
+    total: usage.total_tokens + offset.total_tokens, output: usage.output_tokens + offset.output_tokens,
+    inherited: fork && !part ? -offset.total_tokens : 0 };
+}
+
+/** The ledger row of one session: its files added up, each once, from the copy with the most tokens. */
+function sessionRow(rollouts) {
+  const copies = new Map();
+  for (const r of rollouts) if (!(copies.get(r.part)?.total >= r.total)) copies.set(r.part, r);
+  const files = [...copies.values()].sort((a, b) => a.started - b.started);
+  const [{ id, cwd, started, inherited }] = files;
+  const { model } = files.at(-1);
+  const sum = values => values.reduce((a, b) => a + b, 0);
+  const turns = new Set(files.flatMap(f => [...f.turns]));
+  const durations = new Map(files.flatMap(f => [...f.durations]));
+  const row = [`codex-${id}`, formatStamp(started), path.basename(cwd) || 'codex',
+    files.find(f => f.title)?.title || `Codex · ${id.slice(-8)}`,
     // Ponytail 5.4.0's board drops a row whose turns or agent_minutes is empty, so none is ever left empty.
-    '', counted.size, (ms.reduce((a, b) => a + b, 0) / 60000).toFixed(1),
-    usage.total_tokens, usage.output_tokens, '', '', '', '', '', '', model ? 'Codex · ' + model.replaceAll('-', ' ') : 'Codex'];
+    '', turns.size, (sum([...turns].map(t => durations.get(t) || 0)) / 60000).toFixed(1),
+    sum(files.map(f => f.total)), sum(files.map(f => f.output)), '', '', '', '', '', '',
+    model ? 'Codex · ' + model.replaceAll('-', ' ') : 'Codex'];
+  return Object.assign(row, { inherited });
+}
+
+/** Every rollout file whose name matches, from the active and the archived sessions. */
+function rolloutFiles(pattern) {
+  return ['sessions', 'archived_sessions'].flatMap(dir => {
+    const cwd = path.join(codexHome, dir);
+    return fs.existsSync(cwd) ? fs.globSync('**/' + pattern, { cwd }).map(file => path.join(cwd, file)) : [];
+  });
 }
 
 function sync(rows) {
@@ -121,7 +157,8 @@ function sync(rows) {
         const merged = prior.map(row => {
           const next = pending.get(row[0]);
           pending.delete(row[0]);
-          return next && next[7] >= Number(row[7]) ? fit(next) : row;
+          // A smaller count never replaces a larger one, but up to 0.3.4 a fork's row included the tokens it inherited.
+          return next && next[7] + (next.inherited || 0) >= Number(row[7]) ? fit(next) : row;
         });
         const csv = [columns, ...merged.concat([...pending.values()].map(fit)).map(row => row.map(csvField).join(','))].join('\n') + '\n';
         if (csv === contents || writeAtomic(file, csv, contents)) break;
@@ -134,32 +171,28 @@ function sync(rows) {
 
 async function main(args) {
   if (args.length === 1 && args[0] === '--import') {
-    // One session can sit in both directories; keep the copy with the highest cumulative token count.
-    const rows = new Map();
-    for (const dir of ['sessions', 'archived_sessions']) {
-      const cwd = path.join(codexHome, dir);
-      if (!fs.existsSync(cwd)) continue;
-      for (const file of fs.globSync('**/rollout-*.jsonl', { cwd })) {
-        const full = path.join(cwd, file);
-        let row;
-        try {
-          row = await readSession(full);
-        } catch (error) {
-          console.error(`skip ${full}: ${error.message}`);
-          continue;
-        }
-        if (row && !(rows.get(row[0])?.[7] >= row[7])) rows.set(row[0], row);
+    const sessions = new Map();
+    for (const file of rolloutFiles('rollout-*.jsonl')) {
+      try {
+        const rollout = await readRollout(file);
+        if (rollout) sessions.set(rollout.id, [...sessions.get(rollout.id) || [], rollout]);
+      } catch (error) {
+        console.error(`skip ${file}: ${error.message}`);
       }
     }
-    console.log(JSON.stringify({ sessions: rows.size, ...sync([...rows.values()]) }));
+    console.log(JSON.stringify({ sessions: sessions.size, ...sync([...sessions.values()].map(sessionRow)) }));
   } else if (!args.length) {
     let input = '';
     process.stdin.setEncoding('utf8');
     for await (const chunk of process.stdin) input += chunk;
     const hook = JSON.parse(input);
     if (hook.hook_event_name === 'Stop' && hook.transcript_path) {
-      const row = await readSession(hook.transcript_path);
-      if (row && row[0] === 'codex-' + hook.session_id) sync([row]);
+      const [, id, later] = hook.transcript_path.match(rolloutName) || [];
+      if (id !== hook.session_id) return;
+      const rollouts = [];
+      for (const file of new Set([hook.transcript_path, ...(later ? rolloutFiles(`rollout-*-${id}*.jsonl`) : [])]))
+        rollouts.push(await readRollout(file));
+      if (rollouts.some(Boolean)) sync([sessionRow(rollouts.filter(Boolean))]);
     }
   } else if (args.length === 1 && args[0] === '--help') {
     console.log('node hooks/sync-band.js --import   Import local Codex history into Ponytail Band');
