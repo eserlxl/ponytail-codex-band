@@ -49,6 +49,36 @@ test('Stop and history import share idempotent session rows and preserve foreign
   assert.match(board, /<title>Ponytail Board<\/title>/);
 });
 
+test('SubagentStop and Interrupt record the session whose turn ended', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
+  const [root, child] = ['b1', 'b2'].map(n => '00000000-0000-0000-0000-0000000000' + n);
+  const file = id => path.join(dir, `rollout-2026-01-01T00-00-00-${id}.jsonl`);
+  for (const id of [root, child]) fs.writeFileSync(file(id), [
+    { type: 'session_meta', payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } },
+    { type: 'token_usage_record', payload: { thread_id: id, turn_id: 't1', thread_token_usage: { total_tokens: 100, output_tokens: 20 } } },
+  ].map(r => JSON.stringify(r)).join('\n') + '\n');
+  const hook = (event, extra) => execFileSync(process.execPath, ['--no-warnings', script], {
+    env, timeout: 5000, input: JSON.stringify({ hook_event_name: event, session_id: root, transcript_path: file(root), ...extra }),
+  });
+  const keys = () => (fs.existsSync(path.join(dir, 'demo.csv')) ? parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8')).slice(1).map(row => row[0]) : []);
+
+  // A subagent without a transcript of its own is not recorded under its parent's numbers.
+  hook('SubagentStop', { agent_id: child, agent_transcript_path: null });
+  assert.deepEqual(keys(), []);
+  hook('SubagentStop', { agent_id: child, agent_transcript_path: file(child) });
+  assert.deepEqual(keys(), ['codex-' + child]);
+  hook('Interrupt');
+  assert.deepEqual(keys(), ['codex-' + child, 'codex-' + root]);
+
+  // Codex gives an Interrupt hook 3 seconds at most and warns about a higher value.
+  const { hooks } = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../hooks/hooks.json'), 'utf8'));
+  assert.deepEqual(Object.fromEntries(Object.entries(hooks).map(([event, [{ hooks: [{ timeout }] }]]) => [event, timeout])),
+    { Stop: 30, SubagentStop: 30, Interrupt: 3 });
+  assert.equal(new Set(Object.values(hooks).map(([{ hooks: [{ command }] }]) => command)).size, 1);
+});
+
 test('history import regenerates standalone boards and refreshes preserved Ponytail pages', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

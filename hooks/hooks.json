@@ -10,6 +10,28 @@
           }
         ]
       }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node --no-warnings \"${PLUGIN_ROOT}/hooks/sync-band.js\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node --no-warnings \"${PLUGIN_ROOT}/hooks/sync-band.js\"",
+            "timeout": 3
+          }
+        ]
+      }
     ]
   }
 }

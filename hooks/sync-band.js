@@ -186,17 +186,17 @@ async function main(args) {
     process.stdin.setEncoding('utf8');
     for await (const chunk of process.stdin) input += chunk;
     const hook = JSON.parse(input);
-    if (hook.hook_event_name === 'Stop' && hook.transcript_path) {
-      const [, id, later] = hook.transcript_path.match(rolloutName) || [];
-      if (id !== hook.session_id) return;
-      const rollouts = [];
-      for (const file of new Set([hook.transcript_path, ...(later ? rolloutFiles(`rollout-*-${id}*.jsonl`) : [])]))
-        rollouts.push(await readRollout(file));
-      if (rollouts.some(Boolean)) sync([sessionRow(rollouts.filter(Boolean))]);
-    }
+    // SubagentStop names the parent in session_id and transcript_path, and the subagent in two fields of its own.
+    const transcript = hook.agent_transcript_path || hook.transcript_path;
+    const [, id, later] = transcript?.match(rolloutName) || [];
+    if (!id || id !== (hook.agent_id || hook.session_id)) return;
+    const rollouts = [];
+    for (const file of new Set([transcript, ...(later ? rolloutFiles(`rollout-*-${id}*.jsonl`) : [])]))
+      rollouts.push(await readRollout(file));
+    if (rollouts.some(Boolean)) sync([sessionRow(rollouts.filter(Boolean))]);
   } else if (args.length === 1 && args[0] === '--help') {
     console.log('node hooks/sync-band.js --import   Import local Codex history into Ponytail Band');
-  } else throw new Error('Expected --import, --help or a Stop hook on stdin');
+  } else throw new Error('Expected --import, --help or a hook event on stdin');
 }
 
 module.exports = { ponytailInstalls, sync };

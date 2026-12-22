@@ -23,7 +23,7 @@ codex plugin marketplace add "$PWD"
 codex plugin add ponytail-codex-band@ponytail-codex-band
 ```
 
-Open a new Codex session, then review and enable the Stop hook on the `/hooks` screen. The hook updates the session row at the end of every turn. [Codex hook documentation](https://developers.openai.com/codex/hooks)
+Open a new Codex session, then review and enable the plugin's three hooks on the `/hooks` screen: `Stop`, `SubagentStop` and `Interrupt`. They update the session's row whenever a turn ends, a subagent's turn or an interrupted one included. [Codex hook documentation](https://developers.openai.com/codex/hooks)
 
 ## Past sessions
 
