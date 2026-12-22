@@ -243,14 +243,14 @@ function sync(rows) {
 async function main(args) {
   if (args.length === 1 && args[0] === '--import') {
     const rollouts = [], gone = new Map();
-    const read = async file => {
+    const read = async (file, last) => {
       try {
         const rollout = await readRollout(file);
         if (!rollout) throw new Error('no session header');
         rollouts.push(rollout);
       } catch (error) {
         const line = `skip ${file}: ${error.message}`;
-        if (error.code === 'ENOENT') gone.set(path.basename(file), line);
+        if (error.code === 'ENOENT' && !last) gone.set(path.basename(file), line);
         else console.error(line);
       }
     };
@@ -259,7 +259,7 @@ async function main(args) {
     // Codex moves the file of a session that is archived or brought back, so look once more for those that are gone.
     if (gone.size) for (const file of rolloutFiles('rollout-*.jsonl').filter(f => gone.has(path.basename(f)))) {
       gone.delete(path.basename(file));
-      await read(file);
+      await read(file, true);
     }
     for (const line of gone.values()) console.error(line);
     const names = givenNames();

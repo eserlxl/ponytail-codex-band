@@ -314,8 +314,9 @@ test('history import follows a session file that is archived or brought back whi
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const place = (folder, last) => path.join(dir, folder, `rollout-00000000-0000-0000-0000-0000000000${last}.jsonl`);
-  // In the order of the import. There are older copies of the last one, read before and after it.
-  for (const [folder, last, total] of [['archived_sessions', 'a1', 100], ['archived_sessions', 'a2', 200], ['archived_sessions', 'a3', 70], ['sessions', 'a3', 300], ['sessions/z', 'a3', 70]]) {
+  // In the order of the import. There are older copies of the one with 300 tokens, read before and after it.
+  for (const [folder, last, total] of [['archived_sessions', 'a1', 100], ['archived_sessions', 'a2', 200], ['archived_sessions', 'a3', 70],
+    ['archived_sessions', 'a4', 400], ['sessions', 'a3', 300], ['sessions/z', 'a3', 70], ['sessions/z', 'a5', 500]]) {
     const records = [
       { type: 'session_meta', payload: { id: '00000000-0000-0000-0000-0000000000' + last, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } },
       { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: total, output_tokens: 10 } } } },
@@ -323,10 +324,13 @@ test('history import follows a session file that is archived or brought back whi
     fs.mkdirSync(path.join(dir, folder), { recursive: true });
     fs.writeFileSync(place(folder, last), records.map(r => JSON.stringify(r)).join('\n') + '\n');
   }
-  fs.mkdirSync(place('sessions', 'a1')); // A copy that cannot be read, beside one that can.
+  // Two copies that cannot be read, each beside one that can.
+  fs.mkdirSync(place('sessions', 'a1'));
   fs.symlinkSync('gone', place('sessions', 'a4'));
-  // One comes back while the import opens its first file; the fifth is archived just before its turn, over the copy read already.
-  const moves = { 1: [place('archived_sessions', 'a2'), place('sessions', 'a2')], 5: [place('sessions', 'a3'), place('archived_sessions', 'a3')] };
+  // One comes back while the import opens its first file. Just before their turn, the sixth is archived over the copy read already
+  // and the ninth leaves both folders.
+  const moves = { 1: [place('archived_sessions', 'a2'), place('sessions', 'a2')], 6: [place('sessions', 'a3'), place('archived_sessions', 'a3')],
+    9: [place('sessions/z', 'a5'), path.join(dir, 'elsewhere')] };
   const shim = path.join(dir, 'shim.js');
   fs.writeFileSync(shim, `const fs = require('fs'), { createReadStream } = fs, moves = ${JSON.stringify(moves)};
 let count = 0;
@@ -337,8 +341,8 @@ fs.createReadStream = (...args) => { if (moves[++count]) fs.renameSync(...moves[
 
   assert.equal(res.status, 0, res.stderr);
   const rows = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8')).slice(1);
-  assert.deepEqual(rows.map(row => row[7]).sort(), ['100', '200', '300']);
-  assert.match(res.stderr, /^skip .*sessions.*a1\.jsonl: EISDIR.*\nskip .*a4\.jsonl: ENOENT.*\n$/);
+  assert.deepEqual(rows.map(row => row[7]).sort(), ['100', '200', '300', '400']);
+  assert.match(res.stderr, /^skip .*sessions.*a1\.jsonl: EISDIR.*\nskip .*a4\.jsonl: ENOENT.*\nskip .*a5\.jsonl: ENOENT.*\n$/);
 });
 
 test('history import keeps one row per session, with the highest count of an active and archived copy', t => {
