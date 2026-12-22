@@ -16,18 +16,20 @@ A local plugin that shows the tokens used in Codex sessions on the Ponytail Band
 
 ## Quick start
 
-Run in the project directory.
-
 ```sh
-codex plugin marketplace add "$PWD"
+codex plugin marketplace add eserlxl/ponytail-codex-band
 codex plugin add ponytail-codex-band@ponytail-codex-band
 ```
 
-Open a new Codex session, then review and enable the plugin's three hooks on the `/hooks` screen: `Stop`, `SubagentStop` and `Interrupt`. They update the session's row whenever a turn ends, a subagent's turn or an interrupted one included. [Codex hook documentation](https://developers.openai.com/codex/hooks)
+Open a new Codex session and trust the plugin's three hooks, `Stop`, `SubagentStop` and `Interrupt`, when Codex asks you to review them or on the `/hooks` screen. They update the session's row whenever a turn ends, a subagent's turn or an interrupted one included. [Codex hook documentation](https://developers.openai.com/codex/hooks)
+
+**After every plugin update, Codex does not run the hooks until you trust them again.** Installed from GitHub, the plugin can update by itself when Codex starts. An import of [past sessions](#past-sessions) brings back the turns missed in between.
+
+To install from a clone instead, run `codex plugin marketplace add "$PWD"` in its directory, then the second command above. After a `git pull`, run that second command again to install the new version.
 
 ## Past sessions
 
-Invoke the `$ponytail-codex-import` skill inside Codex, or run in the project directory:
+Invoke the `$ponytail-codex-import` skill inside Codex, or run in a clone of this repository:
 
 ```sh
 node --no-warnings hooks/sync-band.js --import

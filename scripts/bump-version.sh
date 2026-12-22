@@ -440,7 +440,7 @@ process.stdout.write(
     `  changelog entry added (${date})\n\n` +
     (tag
       ? ''
-      : `Next: review the diff, commit, then reinstall the plugin in Codex as in the README Quick start.\n`),
+      : `Next: review the diff, commit, then update the plugin in Codex and trust its hooks again (README, Quick start).\n`),
 );
 JS
 
@@ -455,5 +455,5 @@ if [ -n "$TAG" ] && [ -z "$DRY_RUN" ]; then
   fi
   git -C "$ROOT" tag "$TAG_MODE" -m "Release $VERSION" "v$VERSION"
   echo "Committed \"Release $VERSION\" and tagged v$VERSION."
-  echo "Next: git push origin HEAD v$VERSION, then reinstall the plugin in Codex as in the README Quick start."
+  echo "Next: git push origin HEAD v$VERSION, then update the plugin in Codex and trust its hooks again (README, Quick start)."
 fi

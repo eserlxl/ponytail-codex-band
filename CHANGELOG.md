@@ -9,6 +9,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - `npm run compat` checks that the board lists a Codex session under its project and that Ponytail's own scan keeps the entry.
 
 ### Changed
+- The README installs the plugin from GitHub, with the clone as the alternative, and says that Codex stops running the hooks after every plugin update until you trust them again. The import skill asks to run outside Codex's sandbox, where it could not write the ledger.
 - When Ponytail's template cannot be used, the plugin always writes its own plain table. Before, it put the new rows into the page Ponytail had rendered; a Ponytail 5.4.0 page then lost all projects and threads, Claude's included.
 - A subagent is titled by its task name, such as `Codex · spec_review`, and Codex's internal agents by their kind and ID, such as `Codex · guardian 1a2b3c4d`; before, both showed only the ID. A fork whose file holds only its own messages is titled by its first prompt. A prompt sent from the IDE extension is titled by the request itself instead of the context block in front of it.
 
