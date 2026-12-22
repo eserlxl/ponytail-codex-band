@@ -171,7 +171,8 @@ function sessionRow(rollouts) {
     files.find(f => f.title)?.title || `Codex · ${sessionName(meta)}`,
     // Ponytail 5.4.0's board drops a row whose turns or agent_minutes is empty, so none is ever left empty.
     '', turns.size, (sum([...turns].map(t => durations.get(t) || 0)) / 60000).toFixed(1),
-    sum(files.map(f => f.total)), sum(files.map(f => f.output)), '', '', '', '', '', '',
+    // The level "import" is Ponytail's mark for a row without test data; without it the board says that no tests were run.
+    sum(files.map(f => f.total)), sum(files.map(f => f.output)), '', '', '', '', '', 'import',
     model ? 'Codex · ' + model.replaceAll('-', ' ') : 'Codex'];
   // Not ledger columns: sync() and the board's index use them. Like Codex, look in both places for the parent.
   const parent = meta.parent_thread_id || meta.source?.subagent?.thread_spawn?.parent_thread_id;

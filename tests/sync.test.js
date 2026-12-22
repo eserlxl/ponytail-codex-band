@@ -451,7 +451,7 @@ test('history import reads dated folders into the default ledger folder and writ
   rollout(modern, 'one', [model('gpt-1'), event({ type: 'user_message', message: pasted }), ...turn('m1', 60, spend('m1', 100, 10), count(900, 90)), ...noise,
     event({ type: 'user_message', message: 'Second prompt' }), model('gpt-2'), ...turn('m2', 90, spend('m2', 250, 30), count(999, 99))]);
   rollout(legacy, 'two words', [model('gpt-1'), ...turn('o1', 60, count(100, 10)), ...noise, model('gpt-2'), ...turn('o2', 30, count(250, 30))]);
-  const row = (id, project, name, minutes) => [`codex-${id}`, '2026-03-05 00:07', project, name, '', '2', minutes, '250', '30', '', '', '', '', '', '', 'Codex · gpt 2'];
+  const row = (id, project, name, minutes) => [`codex-${id}`, '2026-03-05 00:07', project, name, '', '2', minutes, '250', '30', '', '', '', '', '', 'import', 'Codex · gpt 2'];
   const expected = [row(modern, 'one', title, '2.5'), row(legacy, 'two words', 'Codex · ' + legacy.slice(-8), '1.5')];
 
   const ledgers = dir => ['one', 'two_words'].map(name => parseCsvLocal(fs.readFileSync(path.join(dir, 'ponytail/band', name + '.csv'), 'utf8'))[1]);
