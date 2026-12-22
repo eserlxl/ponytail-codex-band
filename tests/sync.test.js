@@ -134,6 +134,7 @@ test('history import writes the standalone board over any page when no Ponytail 
     const bandDir = path.join(dir, name);
     fs.mkdirSync(bandDir);
     fs.writeFileSync(path.join(bandDir, 'demo.csv'), `${CSV_HEADER}\nk1,2026-01-01 00:00,demo,One,,2,1.5,1234,5,,,,,,,m\n`);
+    fs.symlinkSync('user@host.1', path.join(bandDir, '.#demo.csv')); // As Emacs does.
     const boardFile = path.join(bandDir, 'board.html');
     fs.writeFileSync(boardFile, html);
     const output = execFileSync(process.execPath, ['--no-warnings', script, '--import'], {

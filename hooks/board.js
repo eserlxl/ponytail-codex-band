@@ -387,7 +387,8 @@ function indexCodexThreads(file, tasks, parents) {
 
 /** Rebuild board.html from the ledgers. The caller holds the ledger lock. */
 function rebuildBoardHtml(ledgerDir, ponytailDir, parents) {
-  const csvFiles = fs.readdirSync(ledgerDir).filter(f => f.endsWith('.csv')).sort();
+  // Emacs puts a link to nowhere, .#name.csv, beside a file with unsaved changes.
+  const csvFiles = fs.readdirSync(ledgerDir).filter(f => f.endsWith('.csv') && fs.existsSync(path.join(ledgerDir, f))).sort();
   const boardFile = path.join(ledgerDir, 'board.html');
 
   try {
