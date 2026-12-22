@@ -4,6 +4,9 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- A subagent is titled by its task name, such as `Codex · spec_review`, and Codex's internal agents by their kind and ID, such as `Codex · guardian 1a2b3c4d`; before, both showed only the ID. A fork whose file holds only its own messages is titled by its first prompt. A prompt sent from the IDE extension is titled by the request itself instead of the context block in front of it.
+
 ### Fixed
 - Subagents and interrupted turns are recorded when they end, through Codex's `SubagentStop` and `Interrupt` hooks; before, they were missing until the next `--import`. Codex asks you to review the plugin's hooks again after this update, so approve all three on the `/hooks` screen.
 - The duration includes the turn that just ended and interrupted turns. Before, the hook left out the last turn, so a session with one turn stayed at 0.0 minutes until the next `--import`, and an interrupted turn was never counted.

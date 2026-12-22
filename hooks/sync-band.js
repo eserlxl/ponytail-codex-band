@@ -53,8 +53,16 @@ function eventTitle(p) {
       .filter(part => part?.type === 'text' && typeof part.text === 'string')
       .map(part => part.text)
       .join(' ');
-  // Cut by code points so an emoji at the limit is never split into a lone surrogate.
-  return raw ? Array.from(raw.trim().replace(/\s+/g, ' ')).slice(0, 100).join('') : '';
+  // The IDE extension puts its context first and the prompt after this marker. Cut by code points so an emoji at the
+  // limit is never split into a lone surrogate.
+  return raw ? Array.from(raw.replace(/^[^]*?## My request for Codex:/, '').trim().replace(/\s+/g, ' ')).slice(0, 100).join('') : '';
+}
+
+/** The name of a session without a prompt: a subagent's task ("spec_review"), else the ID, after an internal agent's kind ("guardian"). */
+function sessionName({ id, agent_path: agentPath, source }) {
+  if (agentPath?.startsWith('/root/')) return agentPath.slice('/root/'.length);
+  const kind = source?.subagent?.other || source?.subagent;
+  return (typeof kind === 'string' ? kind + ' ' : '') + id.slice(-8);
 }
 
 /** What one rollout file adds to its session. `endingTurn` is the turn whose hook is running, if any. */
@@ -105,7 +113,8 @@ async function readRollout(file, endingTurn) {
   }
   const usage = modern || (!fork && legacy);
   if (!usage || !meta?.cwd || !Number.isFinite(started)) return;
-  return { id, part, cwd: meta.cwd, started, model, title: !fork && title, turns: modern ? turns : legacyTurns, durations,
+  // Without a history_base a fork's file opens with the messages of the session it came from.
+  return { id, part, meta, started, model, title: (!fork || meta.history_base) && title, turns: modern ? turns : legacyTurns, durations,
     total: usage.total_tokens + offset.total_tokens, output: usage.output_tokens + offset.output_tokens,
     inherited: fork && !part ? -offset.total_tokens : 0 };
 }
@@ -115,13 +124,13 @@ function sessionRow(rollouts) {
   const copies = new Map();
   for (const r of rollouts) if (!(copies.get(r.part)?.total >= r.total)) copies.set(r.part, r);
   const files = [...copies.values()].sort((a, b) => a.started - b.started);
-  const [{ id, cwd, started, inherited }] = files;
+  const [{ id, meta, started, inherited }] = files;
   const { model } = files.at(-1);
   const sum = values => values.reduce((a, b) => a + b, 0);
   const turns = new Set(files.flatMap(f => [...f.turns]));
   const durations = new Map(files.flatMap(f => [...f.durations]));
-  const row = [`codex-${id}`, formatStamp(started), path.basename(cwd) || 'codex',
-    files.find(f => f.title)?.title || `Codex · ${id.slice(-8)}`,
+  const row = [`codex-${id}`, formatStamp(started), path.basename(meta.cwd) || 'codex',
+    files.find(f => f.title)?.title || `Codex · ${sessionName(meta)}`,
     // Ponytail 5.4.0's board drops a row whose turns or agent_minutes is empty, so none is ever left empty.
     '', turns.size, (sum([...turns].map(t => durations.get(t) || 0)) / 60000).toFixed(1),
     sum(files.map(f => f.total)), sum(files.map(f => f.output)), '', '', '', '', '', '',

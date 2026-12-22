@@ -551,7 +551,7 @@ test('history import skips legacy forks, truncates user titles to 100 chars, and
   assert.equal(durationRow[6], '3.0');
 });
 
-test('history import reads titles from item_completed UserMessage and preserves fork titles', t => {
+test('history import titles a session by its own prompt, a subagent by its task, and anything else by its ID', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
@@ -561,6 +561,7 @@ test('history import reads titles from item_completed UserMessage and preserves 
   const simpleId = '00000000-0000-0000-0000-000000000021';
   const multiId = '00000000-0000-0000-0000-000000000022';
   const forkId = '00000000-0000-0000-0000-000000000023';
+  const [ideId, laterForkId, spawnedId, guardianId] = [4, 5, 6, 7].map(n => '00000000-0000-0000-0000-00000000002' + n);
   const meta = (id, extra = {}) => ({
     type: 'session_meta',
     payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z', ...extra },
@@ -600,13 +601,31 @@ test('history import reads titles from item_completed UserMessage and preserves 
     usage(forkId),
     userMessage('msg-4', [{ type: 'text', text: 'Fork prompt ignored' }]),
   ]);
+  // What the IDE extension sends, and a fork whose file holds only its own messages.
+  writeRollout(ideId, [
+    meta(ideId),
+    usage(ideId),
+    { type: 'event_msg', payload: { type: 'user_message', message: '# Context from my IDE setup:\n\n## Active file: a.js\n\n## My request for Codex:\nFix the ## My request for Codex: title' } },
+  ]);
+  writeRollout(laterForkId, [
+    meta(laterForkId, { forked_from_id: simpleId, history_base: { thread_id: simpleId } }),
+    usage(laterForkId),
+    userMessage('msg-5', [{ type: 'text', text: 'Try another way' }]),
+  ]);
+  // A subagent that inherits its parent's messages, and an internal agent.
+  writeRollout(spawnedId, [
+    meta(spawnedId, { forked_from_id: simpleId, agent_path: '/root/spec_review', source: { subagent: { thread_spawn: { depth: 1 } } } }),
+    usage(spawnedId),
+    userMessage('msg-1', [{ type: 'text', text: 'Fix the parser' }]),
+  ]);
+  writeRollout(guardianId, [meta(guardianId, { source: { subagent: { other: 'guardian' } } }), usage(guardianId)]);
 
   const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
 
   assert.equal(res.status, 0);
   const result = JSON.parse(res.stdout);
-  assert.equal(result.sessions, 3);
-  assert.equal(result.totalTasks, 3);
+  assert.equal(result.sessions, 7);
+  assert.equal(result.totalTasks, 7);
   const [header, ...rows] = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'));
   const nameCol = header.indexOf('name');
   assert.equal(nameCol, 3);
@@ -614,6 +633,10 @@ test('history import reads titles from item_completed UserMessage and preserves 
   assert.equal(byKey.get(`codex-${simpleId}`)[nameCol], 'Fix the parser');
   assert.equal(byKey.get(`codex-${multiId}`)[nameCol], ('Fix the parser ' + 'x'.repeat(110)).slice(0, 100));
   assert.equal(byKey.get(`codex-${forkId}`)[nameCol], `Codex · ${forkId.slice(-8)}`);
+  assert.equal(byKey.get(`codex-${ideId}`)[nameCol], 'Fix the ## My request for Codex: title');
+  assert.equal(byKey.get(`codex-${laterForkId}`)[nameCol], 'Try another way');
+  assert.equal(byKey.get(`codex-${spawnedId}`)[nameCol], 'Codex · spec_review');
+  assert.equal(byKey.get(`codex-${guardianId}`)[nameCol], 'Codex · guardian 00000027');
 });
 
 test('writeAtomic keeps the permissions of the file it replaces', t => {
