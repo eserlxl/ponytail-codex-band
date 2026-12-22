@@ -16,7 +16,7 @@ function defaultLedgerDir() {
 
 let atomicSeq = 0;
 const SLEEP_VIEW = new Int32Array(new SharedArrayBuffer(4));
-const activeLedgerLocks = new Map();
+const heldLedgerLocks = new Set();
 const LOCK_STALE_MS = 15000;
 // A lock whose holder is still running is kept this long; ponytail-agy-band uses the same limit.
 const LOCK_MAX_HOLD_MS = 5 * 60 * 1000;
@@ -103,99 +103,83 @@ function isLockHolderAlive(token) {
 }
 
 /** Serialize read-modify-write ledger mutations across concurrent hook/import processes. */
-function withLedgerLock(ledgerDir, fn, timeoutOrOpts, staleMsArg) {
+function withLedgerLock(ledgerDir, fn, { timeoutMs = defaultLockTimeoutMs() } = {}) {
   const key = path.resolve(ledgerDir);
-  const depth = activeLedgerLocks.get(key) || 0;
-  if (depth > 0) {
-    activeLedgerLocks.set(key, depth + 1);
-    try {
-      return fn();
-    } finally {
-      activeLedgerLocks.set(key, depth);
-    }
-  }
-
-  const opts = timeoutOrOpts && typeof timeoutOrOpts === 'object'
-    ? timeoutOrOpts
-    : { timeoutMs: timeoutOrOpts, staleMs: staleMsArg };
-  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : defaultLockTimeoutMs();
-  const staleMs = Number.isFinite(opts.staleMs) && opts.staleMs > 0 ? opts.staleMs : LOCK_STALE_MS;
-  const maxHoldMs = Math.max(LOCK_MAX_HOLD_MS, staleMs);
-  const isReapable = (ageMs, token) => ageMs > staleMs && (ageMs > maxHoldMs || !isLockHolderAlive(token));
+  if (heldLedgerLocks.has(key)) return fn();
 
   fs.mkdirSync(ledgerDir, { recursive: true });
-  // Share the lock with ponytail-agy-band, which writes the same ledgers.
+  // In a folder that cannot be written an old lock would look busy until the timeout.
+  fs.accessSync(ledgerDir, fs.constants.W_OK);
+  // Share the lock with Ponytail 5.4.0 and ponytail-agy-band, which write the same ledgers.
   const lockPath = path.join(ledgerDir, '.agy-band.lock');
-  const reapPath = `${lockPath}.reap`;
   const lockToken = `${process.pid}:${Date.now()}:${++atomicSeq}\n`;
-  const readLockToken = p => {
+  const readLockToken = () => {
     try {
-      return fs.readFileSync(p, 'utf8');
+      return fs.readFileSync(lockPath, 'utf8');
     } catch {
       return '';
     }
   };
+  const ageMs = file => Date.now() - fs.statSync(file).mtimeMs;
+  /** Run action while this process alone has the guard file; throws if another one has it. */
+  const guarded = (guard, action) => {
+    try {
+      if (ageMs(guard) > LOCK_STALE_MS) fs.rmSync(guard, { force: true });
+    } catch {}
+    fs.closeSync(fs.openSync(guard, 'wx'));
+    try {
+      action();
+    } finally {
+      fs.rmSync(guard, { force: true });
+    }
+  };
+  /** Remove the lock if its holder is gone. */
+  const removeStaleLock = () => {
+    const token = readLockToken();
+    const isStale = () => readLockToken() === token &&
+      ageMs(lockPath) > (isLockHolderAlive(token) ? LOCK_MAX_HOLD_MS : LOCK_STALE_MS);
+    if (!isStale()) return;
+    // The other plugins use the .reap file too, but two processes can both replace an old one. The outer guard is named after
+    // the token of the stale lock, so a process that gets it late finds another token. The sweep removes leftover guards.
+    guarded(`${lockPath}.tmp.${token.trim().replace(/\D+/g, '.')}`, () => guarded(`${lockPath}.reap`, () => {
+      if (isStale()) fs.rmSync(lockPath, { force: true });
+    }));
+  };
+
   const deadline = Date.now() + timeoutMs;
-  let acquired = false;
   while (true) {
     try {
       const fd = fs.openSync(lockPath, 'wx');
       try {
         fs.writeSync(fd, lockToken);
+      } catch (err) {
+        // On a full disk: a lock without its token would keep every writer out until it is stale.
+        fs.rmSync(lockPath, { force: true });
+        throw err;
       } finally {
         fs.closeSync(fd);
       }
-      acquired = true;
       break;
     } catch (err) {
-      if (err && err.code !== 'EEXIST') throw err;
-      let reaped = false;
-      try {
-        const st = fs.statSync(lockPath);
-        const staleToken = readLockToken(lockPath);
-        if (isReapable(Date.now() - st.mtimeMs, staleToken)) {
-          let reapAcquired = false;
-          try {
-            try {
-              const rst = fs.statSync(reapPath);
-              if (Date.now() - rst.mtimeMs > staleMs) fs.rmSync(reapPath, { force: true });
-            } catch {}
-            const rfd = fs.openSync(reapPath, 'wx');
-            fs.closeSync(rfd);
-            reapAcquired = true;
-            const st2 = fs.statSync(lockPath);
-            if (readLockToken(lockPath) === staleToken && isReapable(Date.now() - st2.mtimeMs, staleToken)) {
-              fs.rmSync(lockPath, { force: true });
-              reaped = true;
-            }
-          } catch {} finally {
-            if (reapAcquired) {
-              try {
-                fs.rmSync(reapPath, { force: true });
-              } catch {}
-            }
-          }
-        }
-      } catch {}
-      if (reaped) continue;
-      if (Date.now() >= deadline) {
-        throw new Error(`Timed out waiting for ledger lock: ${lockPath}`);
-      }
-      Atomics.wait(SLEEP_VIEW, 0, 0, 15);
+      if (err.code !== 'EEXIST') throw err;
     }
+    if (Date.now() >= deadline) throw new Error(`Timed out waiting for ledger lock: ${lockPath}`);
+    try {
+      removeStaleLock();
+    } catch {} // Another process released the lock or is replacing it.
+    Atomics.wait(SLEEP_VIEW, 0, 0, 15);
   }
 
-  activeLedgerLocks.set(key, 1);
+  heldLedgerLocks.add(key);
   try {
-    sweepStaleTempFiles(ledgerDir, staleMs);
+    sweepStaleTempFiles(ledgerDir);
     return fn();
   } finally {
-    activeLedgerLocks.delete(key);
-    if (acquired && readLockToken(lockPath) === lockToken) {
-      fs.rmSync(lockPath, { force: true });
-    }
+    heldLedgerLocks.delete(key);
+    if (readLockToken() === lockToken) fs.rmSync(lockPath, { force: true });
   }
 }
+
 const two = n => String(n).padStart(2, '0');
 function formatStamp(ms) {
   const d = new Date(ms);

@@ -171,6 +171,56 @@ test('withLedgerLock does not reap a lock held by a live process', t => {
   assert.equal(entered, 2);
 });
 
+test('withLedgerLock lets one process replace a stale lock and leaves none behind when it cannot write', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => {
+    fs.chmodSync(dir, 0o755);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const lockPath = path.join(dir, '.agy-band.lock');
+  // Ponytail 5.4.0 releases both files by dating them back to 1980.
+  const retire = file => {
+    fs.writeFileSync(file, '1:2:3\n');
+    fs.utimesSync(file, 315532800, 315532800);
+  };
+  const { openSync } = fs;
+  const opened = t.mock.method(fs, 'openSync');
+  let entered = 0;
+  const enter = () => withLedgerLock(dir, () => { entered++; }, { timeoutMs: 100 });
+
+  retire(lockPath);
+  retire(lockPath + '.reap');
+  fs.writeFileSync(lockPath + '.tmp.1.2.3', ''); // Another process is replacing this very lock.
+  assert.throws(enter, /Timed out waiting for ledger lock/);
+  assert.ok(opened.mock.callCount() < 30, 'it waits between two attempts');
+  retire(lockPath + '.tmp.1.2.3'); // That process died.
+  enter();
+  assert.equal(entered, 1);
+  assert.deepEqual(fs.readdirSync(dir), []);
+
+  retire(lockPath);
+  opened.mock.mockImplementation((file, flags) => {
+    if (file.endsWith('.reap')) fs.writeFileSync(lockPath, process.pid + ':4:5\n'); // Another process was faster.
+    return openSync(file, flags);
+  });
+  assert.throws(enter, /Timed out waiting for ledger lock/);
+  opened.mock.restore();
+  fs.rmSync(lockPath);
+
+  withLedgerLock(dir, () => fs.writeFileSync(lockPath, 'taken over'));
+  assert.equal(fs.readFileSync(lockPath, 'utf8'), 'taken over');
+  fs.rmSync(lockPath);
+
+  t.mock.method(fs, 'writeSync', () => { throw new Error('ENOSPC: no space left on device'); });
+  assert.throws(enter, /ENOSPC/);
+  assert.deepEqual(fs.readdirSync(dir), []);
+
+  retire(lockPath);
+  fs.chmodSync(dir, 0o555);
+  if (process.getuid() !== 0) assert.throws(enter, /EACCES/); // Root can write there.
+  assert.equal(entered, 1);
+});
+
 test('history import skips unreadable rollout entries and imports valid sessions', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
