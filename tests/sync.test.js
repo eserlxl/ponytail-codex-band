@@ -198,8 +198,10 @@ test('withLedgerLock does not reap a lock held by a live process', t => {
   const enter = () => withLedgerLock(dir, () => { entered++; });
   setLockTimeout(t, 200);
 
-  writeLock(process.pid, 60000);
-  assert.throws(enter, /Timed out waiting for ledger lock/);
+  for (const ageMs of [60000, -60 * 60 * 1000]) { // On a file server whose clock is ahead, a new lock has a date in the future.
+    writeLock(process.pid, ageMs);
+    assert.throws(enter, /Timed out waiting for ledger lock/);
+  }
   assert.equal(entered, 0);
 
   writeLock(process.pid, 6 * 60 * 1000);
@@ -209,6 +211,7 @@ test('withLedgerLock does not reap a lock held by a live process', t => {
   const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
   for (const ageMs of [60000, -60 * 60 * 1000]) { // The second one died before the clock was set back an hour.
     writeLock(deadPid, ageMs);
+    fs.cpSync(lockPath, lockPath + '.reap', { preserveTimestamps: true }); // It was itself replacing a lock.
     enter();
   }
   assert.equal(entered, 3);

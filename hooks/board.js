@@ -108,12 +108,13 @@ function withLedgerLock(ledgerDir, fn) {
       return '';
     }
   };
-  // In both directions: after the clock was set back, the lock of a dead process has a date in the future.
-  const ageMs = file => Math.abs(Date.now() - fs.statSync(file).mtimeMs);
+  const ageMs = file => Date.now() - fs.statSync(file).mtimeMs;
+  // A dead process left this file. In both directions: after the clock was set back, its date is in the future.
+  const isLeftOver = file => Math.abs(ageMs(file)) > LOCK_STALE_MS;
   /** Run action while this process alone has the guard file; throws if another one has it. */
   const guarded = (guard, action) => {
     try {
-      if (ageMs(guard) > LOCK_STALE_MS) fs.rmSync(guard, { force: true });
+      if (isLeftOver(guard)) fs.rmSync(guard, { force: true });
     } catch {}
     fs.closeSync(fs.openSync(guard, 'wx'));
     try {
@@ -126,7 +127,7 @@ function withLedgerLock(ledgerDir, fn) {
   const removeStaleLock = () => {
     const token = readLockToken();
     const isStale = () => readLockToken() === token &&
-      ageMs(lockPath) > (isLockHolderAlive(token) ? LOCK_MAX_HOLD_MS : LOCK_STALE_MS);
+      (isLockHolderAlive(token) ? ageMs(lockPath) > LOCK_MAX_HOLD_MS : isLeftOver(lockPath));
     if (!isStale()) return;
     // The other plugins use the .reap file too, but two processes can both replace an old one. The outer guard is named after
     // the token of the stale lock, so a process that gets it late finds another token. The sweep removes leftover guards.
