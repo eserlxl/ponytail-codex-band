@@ -4,8 +4,10 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+To update an install from a clone, run `git pull` in it, then `codex plugin add ponytail-codex-band@ponytail-codex-band`; one from GitHub can update by itself. In both cases, open a new Codex session and trust the plugin's three hooks; until then nothing is recorded. Then run an import once: it corrects old rows and puts earlier subagents under their sessions. The README has the steps under Quick start and Past sessions.
+
 ### Added
-- Codex sessions appear under their projects on Ponytail 5.4.0's board, with each subagent under the session that started it. Before, all of them were under "Unassigned", so "All projects" and the project pages left them out. The plugin adds an entry for each Codex session to Ponytail's `board-threads.json`, if that file exists. Run `--import` once to nest earlier subagents.
+- Codex sessions appear under their projects on Ponytail 5.4.0's board, with each subagent under the session that started it. Before, all of them were under "Unassigned", so "All projects" and the project pages left them out. The plugin adds an entry for each Codex session to Ponytail's `board-threads.json`, if that file exists.
 - Ponytail is also found when `CLAUDE_CONFIG_DIR` moves Claude Code's folder.
 - `npm run compat` checks that the board lists a Codex session and its subagent under their project, and that Ponytail's own scan still uses `board-threads.json` and keeps the entry.
 - `npm run compat` also checks the installed Codex: one prompt with a subagent, answered by the check itself in a temporary home without your login, must reach the ledger through the hooks and through `--import`.
@@ -23,7 +25,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - Ponytail's board shows a dash under Tests for a Codex session, whose test results the plugin does not know; before, it said "not run". Existing rows change at the session's next turn or the next `--import`, if its session file still exists.
 
 ### Fixed
-- Subagents and interrupted turns are recorded when they end, through Codex's `SubagentStop` and `Interrupt` hooks; before, they were missing until the next `--import`. Codex asks you to review the plugin's hooks again after this update, so approve all three on the `/hooks` screen.
+- Subagents and interrupted turns are recorded when they end, through Codex's `SubagentStop` and `Interrupt` hooks; before, they were missing until the next `--import`.
 - The duration includes the turn that just ended and interrupted turns. Before, the hook left out the last turn, so a session with one turn stayed at 0.0 minutes until the next `--import`, and an interrupted turn was never counted.
 - A forked session's row holds only what the fork itself used. Before, it also included every token of the session it was forked from: a session, a fork of it and a fork of that fork that used 700 tokens together were recorded as 400, 500 and 600. The session's next turn or `--import` corrects such a row, if its session file still exists.
 - A session keeps counting after you go back to an earlier prompt. Codex continues it in a second file, which was skipped, so all later turns were missing.
@@ -34,7 +36,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - A sync keeps a row whose title holds a bare carriage return, as old Ponytail versions wrote them. Before, it cut that row in two for good, and the task was missing from the board.
 - The board is also rebuilt while Emacs holds unsaved changes to a ledger. Its marker file made every sync and import stop after the ledgers were written.
 - The lock of a killed process is taken over also when the clock was set back in the meantime. Before, every hook and import failed until the clock reached the lock's date.
-- In a folder it cannot write, such as in Codex's sandbox, an import fails at once with the real error. Before, it could wait 5 seconds and blame the ledger lock. After a full disk, the next sync works as soon as there is space again; the board that is there stays until then.
+- In a folder it cannot write, such as in Codex's sandbox, an import fails at once with the real error. Before, it could wait 5 seconds and blame the ledger lock. After a full disk, the next sync works as soon as there is space again; a board that does not fit leaves the old one in place.
 - The plain table no longer shows a cost total. It read $0.00 for Codex sessions, which have no price, and added saved copies of a Claude session twice. Token counts look the same in every browser: 1,234 no longer reads as 1.234 beside minutes with a decimal point.
 - `bump-version.sh --tag` restores the version files when the commit fails or is stopped, for example with Ctrl-C at the signing prompt or by closing the terminal; before, they stayed changed and the next run skipped a version. Ctrl-C while the files are written no longer leaves them half changed, with or without `--tag`. If only the tag fails, it prints the command that finishes the release. `--dry-run --tag` reports a tag that already exists, and the printed push uses `--atomic`, so a rejected branch no longer leaves its tag on the remote.
 - `bump-version.sh --gate` works with uncommitted edits (`ALLOW_DIRTY=1`); before, its own test failed then.
