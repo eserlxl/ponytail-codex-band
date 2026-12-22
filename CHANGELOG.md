@@ -16,6 +16,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - A subagent is titled by its task name, such as `Codex · spec_review`; before, it showed only its ID. An approval review that Codex runs on its own is titled by its kind and ID, such as `Codex · guardian 1a2b3c4d`; before, it showed the instructions Codex wrote for it. A fork whose file holds only its own messages is titled by its first prompt. A prompt sent from the IDE extension is titled by the request itself instead of the context block in front of it.
 - `bump-version.sh --gate` runs `npm run compat` after the tests.
 - `--import` names each session or file it leaves out and says why, such as a session without token usage. Started in a terminal without an option, the command says what it expects; before, it waited for input without a word.
+- When a hook cannot write the board, Codex shows the reason, such as a ledger that cannot be read. Before, it showed only "hook exited with code 1".
 - The plain table says in its header why Ponytail's template was not used, if a Ponytail is installed.
 - Ponytail's board shows a dash under Tests for a Codex session, whose test results the plugin does not know; before, it said "not run". Existing rows change at the session's next turn or the next `--import`, if its session file still exists.
 

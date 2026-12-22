@@ -265,6 +265,8 @@ async function main(args) {
 module.exports = { ponytailInstalls, sync };
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => {
+  // Of a hook that fails Codex shows only the exit code; of one that does not, it shows this message.
+  if (process.argv.length === 2 && !process.stdin.isTTY) return console.log(JSON.stringify({ systemMessage: 'Ponytail Band: ' + error.message }));
   console.error(error.message);
   process.exitCode = 1;
 });

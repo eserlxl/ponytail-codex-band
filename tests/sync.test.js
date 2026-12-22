@@ -591,6 +591,11 @@ test('history import keeps a ledger header that Ponytail extended and pads its r
   const refused = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /Unknown ledger schema/);
+  // Codex shows this message of a hook, but not what a failed one writes to stderr.
+  const input = JSON.stringify({ session_id: id, transcript_path: path.join(dir, 'sessions', `rollout-${id}.jsonl`) });
+  const hook = spawnSync(process.execPath, ['--no-warnings', script], { env, input, timeout: 5000, encoding: 'utf8' });
+  assert.equal(hook.status, 0, hook.stderr);
+  assert.deepEqual(JSON.parse(hook.stdout), { systemMessage: 'Ponytail Band: Unknown ledger schema in ' + ledger });
   assert.equal(fs.readFileSync(ledger, 'utf8'), 'key,other\nx,y\n');
 });
 
