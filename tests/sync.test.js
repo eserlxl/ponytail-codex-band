@@ -272,6 +272,21 @@ test('withLedgerLock lets one process replace a stale lock and leaves none behin
   opened.mock.restore();
   fs.rmSync(lockPath);
 
+  // Another process took this one's lock before it held a token.
+  const { writeSync } = fs;
+  const written = t.mock.method(fs, 'writeSync', (fd, text) => {
+    fs.rmSync(lockPath);
+    fs.writeFileSync(lockPath, process.pid + ':4:5\n');
+    return writeSync(fd, text);
+  });
+  assert.throws(enter, /Timed out waiting for ledger lock/);
+  written.mock.restore();
+
+  fs.writeFileSync(lockPath, '1'.repeat(300)); // Damaged.
+  fs.utimesSync(lockPath, 315532800, 315532800);
+  enter();
+  assert.equal(entered, 2);
+
   withLedgerLock(dir, () => fs.writeFileSync(lockPath, 'taken over'));
   assert.equal(fs.readFileSync(lockPath, 'utf8'), 'taken over');
   fs.rmSync(lockPath);
@@ -283,7 +298,7 @@ test('withLedgerLock lets one process replace a stale lock and leaves none behin
   retire(lockPath);
   fs.chmodSync(dir, 0o555);
   if (process.getuid() !== 0) assert.throws(enter, /EACCES/); // Root can write there.
-  assert.equal(entered, 1);
+  assert.equal(entered, 2);
 });
 
 test('history import skips unreadable rollout entries and imports valid sessions', t => {

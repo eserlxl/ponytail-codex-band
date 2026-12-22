@@ -117,8 +117,9 @@ function withLedgerLock(ledgerDir, fn) {
       (isLockHolderAlive(token) ? ageMs(lockPath) > LOCK_MAX_HOLD_MS : isLeftOver(lockPath));
     if (!isStale()) return;
     // The other plugins use the .reap file too, but two processes can both replace an old one. The outer guard is named after
-    // the token of the stale lock, so a process that gets it late finds another token. The sweep removes leftover guards.
-    guarded(`${lockPath}.tmp.${token.trim().replace(/\D+/g, '.')}`, () => guarded(`${lockPath}.reap`, () => {
+    // the token of the stale lock, so a process that gets it late finds another token. The sweep removes leftover guards. The
+    // text of a damaged lock can be longer than a file name may be.
+    guarded(`${lockPath}.tmp.${token.trim().replace(/\D+/g, '.').slice(0, 99)}`, () => guarded(`${lockPath}.reap`, () => {
       if (isStale()) fs.rmSync(lockPath, { force: true });
     }));
   };
@@ -136,7 +137,7 @@ function withLedgerLock(ledgerDir, fn) {
       } finally {
         fs.closeSync(fd);
       }
-      break;
+      if (readLockToken() === lockToken) break; // Else another process took the still empty file for a stale lock.
     } catch (err) {
       if (err.code !== 'EEXIST') throw err;
     }
