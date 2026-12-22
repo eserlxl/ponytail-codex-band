@@ -42,7 +42,8 @@ function runCompat(t, header, files) {
   fs.mkdirSync(path.join(dir, 'bin'));
   if (files?.codex) fs.writeFileSync(path.join(dir, 'bin', 'codex'), files.codex, { mode: 0o755 });
   // The lock check holds the lock for longer than a user's own limit may allow.
-  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: 'ponytail', TMPDIR: dir, PATH: path.join(dir, 'bin'), PONYTAIL_LOCK_TIMEOUT_MS: '500' };
+  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: 'ponytail', TMPDIR: dir, PATH: path.join(dir, 'bin'), PONYTAIL_LOCK_TIMEOUT_MS: '500',
+    CODEX_SQLITE_HOME: dir, PONYTAIL_BAND_DIR: path.join(dir, 'own') };
   return new Promise(resolve => execFile(process.execPath, ['--no-warnings', compat], { cwd: dir, env, timeout: 30000 },
     (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr, left: fs.readdirSync(dir).filter(name => name !== 'ponytail' && name !== 'bin') })));
 }
@@ -63,6 +64,19 @@ test('compat fails with what the installed Codex said when no row is written', a
   assert.equal(res.status, 1, res.stdout + res.stderr);
   assert.match(res.stdout, /^FAIL codex-cli 9\.9\.9 hooks: rows none; expected .*\n(unknown command plugin\n){2}unknown command exec$/m);
   assert.match(res.stdout, /^FAIL codex-cli 9\.9\.9 import: rows none; expected /m);
+
+  // Right rows from the hooks do not make up for an import that finds none, and wrong rows fail. No folder of the caller reaches Codex.
+  await Promise.all([300, 299].map(async tokens => {
+    const { status, stdout } = await runCompat(t, CSV_HEADER, { codex: `#!/bin/sh
+[ "$1" = --version ] && echo codex && exit
+[ "\${CODEX_HOME%/*}" = "$HOME" ] && [ "\${PONYTAIL_BAND_DIR%/*}" = "$HOME" ] && [ -z "$CODEX_SQLITE_HOME" ] || exit
+/bin/mkdir -p "$PONYTAIL_BAND_DIR"
+printf '%s\\n' key ',,,Codex · compat_child,,1,0.1,41,9,,,,,,,Codex · gpt 5.2' ',,,ROOT-PROMPT,,1,0.1,${tokens},60,,,,,,,Codex · gpt 5.2' > "$PONYTAIL_BAND_DIR/compat.csv"
+` });
+    assert.equal(status, 1);
+    assert.match(stdout, tokens === 300 ? /^PASS codex hooks$/m : /^FAIL codex hooks: rows /m);
+    assert.match(stdout, /^FAIL codex import: rows none; expected /m);
+  }));
 });
 
 test('compat checks that the board lists a Codex session and that Ponytail keeps its index entry', async t => {

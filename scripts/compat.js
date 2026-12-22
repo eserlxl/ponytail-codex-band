@@ -180,7 +180,9 @@ base_url = "http://127.0.0.1:${server.address().port}/v1"
 [features]
 multi_agent_v2 = true
 `);
-    const env = { ...process.env, HOME: tmp, CODEX_HOME: home, PONYTAIL_BAND_DIR: ledgerDir, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' };
+    // Codex gets none of the caller's own settings for it: with their CODEX_SQLITE_HOME it would add these sessions to their history.
+    const others = Object.entries(process.env).filter(([key]) => !key.startsWith('CODEX_'));
+    const env = { ...Object.fromEntries(others), HOME: tmp, CODEX_HOME: home, PONYTAIL_BAND_DIR: ledgerDir, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' };
     let said = '';
     for (const args of ['plugin marketplace add ../plugin', 'plugin add ponytail-codex-band@ponytail-codex-band',
       'exec --skip-git-repo-check --dangerously-bypass-hook-trust ROOT-PROMPT']) {
