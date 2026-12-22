@@ -4,6 +4,8 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-22
+
 After the update, open a new Codex session and trust the plugin's three hooks again; until then nothing is recorded. Then run an import once: it corrects the duration of old rows. The README has the steps under Quick start and Past sessions.
 
 ### Changed
