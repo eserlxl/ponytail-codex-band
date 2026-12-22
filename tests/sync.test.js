@@ -77,21 +77,30 @@ test('SubagentStop and Interrupt record the session whose turn ended, with that 
   const unused = '00000000-0000-0000-0000-0000000000b3';
   append(unused, [{ type: 'session_meta', payload: { id: unused, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } }, turnEvent('task_started')]);
   hook('Interrupt', { session_id: unused, transcript_path: file(unused) });
-  const rows = () => (fs.existsSync(path.join(dir, 'demo.csv')) ? parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8')).slice(1).map(row => [row[0], row[6]]) : []);
+  const rows = () => (fs.existsSync(path.join(dir, 'demo.csv')) ? parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8')).slice(1).map(row => [row[0], ...row.slice(5, 7)]) : []);
 
   // A subagent without a transcript of its own is not recorded under its parent's numbers.
   hook('SubagentStop', { agent_id: child, agent_transcript_path: null });
   assert.deepEqual(rows(), []);
   hook('SubagentStop', { agent_id: child, agent_transcript_path: file(child) });
-  assert.deepEqual(rows(), [['codex-' + child, '3.0']]);
+  assert.deepEqual(rows(), [['codex-' + child, '2', '3.0']]);
   hook('Interrupt');
-  assert.deepEqual(rows(), [['codex-' + child, '3.0'], ['codex-' + root, '3.0']]);
+  assert.deepEqual(rows(), [['codex-' + child, '2', '3.0'], ['codex-' + root, '2', '3.0']]);
 
   // The time Codex records for the turn replaces the plugin's own.
   append(child, [turnEvent('task_complete', { duration_ms: 60000 })]);
   append(root, [turnEvent('turn_aborted', { duration_ms: 90000 })]);
   run(['--import']);
-  assert.deepEqual(rows(), [['codex-' + child, '1.0'], ['codex-' + root, '1.5']]);
+  assert.deepEqual(rows(), [['codex-' + child, '2', '1.0'], ['codex-' + root, '2', '1.5']]);
+
+  // A turn interrupted before its first response has no usage record, but it counts. An interrupted review ends in this file
+  // under a turn that never started in it; it has a row of its own.
+  append(root, [turnEvent('task_started', { turn_id: 't2' }, new Date(Date.now() - 2.96 * 60000).toISOString())]);
+  hook('Interrupt', { turn_id: 't2' });
+  assert.deepEqual(rows()[1], ['codex-' + root, '3', '4.5']);
+  append(root, [turnEvent('turn_aborted', { turn_id: 't2', duration_ms: 60000 }), turnEvent('turn_aborted', { turn_id: 'review', duration_ms: 60000 })]);
+  run(['--import']);
+  assert.deepEqual(rows()[1], ['codex-' + root, '3', '2.5']);
 
   // Codex gives an Interrupt hook 3 seconds at most and warns about a higher value.
   const { hooks } = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../hooks/hooks.json'), 'utf8'));
@@ -323,8 +332,9 @@ test('a session counts what its own rollout files add: after going back, in a fo
   assert.equal(parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'))[1][1], formatStamp(Date.parse('2026-01-01T00:00:00Z')));
 
   // Two turns in a fork, whose counter goes on from the 300 tokens it inherited; up to 0.3.4 they were in its row too.
-  // Its first response reported no tokens.
-  rollout('sessions', 2, fork, { forked_from_id: root, history_base: { thread_id: root } }, [spend(fork, 'f1', 300, 0), spend(fork, 'f1', 400), spend(fork, 'f2', 500)]);
+  // Its first response reported no tokens, and its last turn was interrupted before the first response.
+  rollout('sessions', 2, fork, { forked_from_id: root, history_base: { thread_id: root } }, [spend(fork, 'f1', 300, 0), spend(fork, 'f1', 400), spend(fork, 'f2', 500),
+    event({ type: 'task_started', turn_id: 'f3' }), event({ type: 'turn_aborted', turn_id: 'f3', duration_ms: 60000 })]);
   fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${fork},,demo,Codex · ${fork.slice(-8)},,2,0.0,500,100,,,,,,,\n`);
   // An old fork row that counted more than its file holds now, inherited tokens included.
   rollout('sessions', 7, cut, { forked_from_id: root, history_base: { thread_id: root } }, [spend(cut, 'c1', 400)]);
@@ -342,7 +352,7 @@ test('a session counts what its own rollout files add: after going back, in a fo
   rollout('sessions', 4, long, {}, [start('l1'), full, start('l2'), spend(long, 'l2', 100), afterFull]);
   rollout('sessions', 5, none, {}, [start('n1'), full]);
   run(['--import']);
-  const forkRow = [fork, 'Codex · ' + fork.slice(-8), '2', '0.0', '200', '40', 'Codex'];
+  const forkRow = [fork, 'Codex · ' + fork.slice(-8), '3', '1.0', '200', '40', 'Codex'];
   const oldRow = minutes => [old, 'Codex · ' + old.slice(-8), '2', minutes, '300', '60', 'Codex'];
   const longRow = [long, 'Codex · ' + long.slice(-8), '1', '0.0', '100', '20', 'Codex'];
   const titledRow = [titled, 'Another way', '3', '0.0', '300', '60', 'Codex'];
@@ -779,7 +789,7 @@ test('history import titles a session by its own prompt, a subagent by its task,
     meta(spawnedId, { forked_from_id: simpleId, agent_path: '/root/api/spec_review', source: { subagent: { thread_spawn: { depth: 1 } } } }),
     meta(simpleId),
     { type: 'event_msg', payload: { type: 'task_started', turn_id: 'p1' } },
-    { type: 'event_msg', payload: { type: 'task_complete', turn_id: 'p1', duration_ms: 600000 } },
+    { type: 'event_msg', payload: { type: 'turn_aborted', turn_id: 'p1', duration_ms: 600000 } },
     usage(spawnedId),
     userMessage('msg-1', [{ type: 'text', text: 'Fix the parser' }]),
   ]);

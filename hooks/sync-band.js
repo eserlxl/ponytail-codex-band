@@ -123,8 +123,14 @@ async function readRollout(file, endingTurn) {
     if (p.type === 'task_started' && p.turn_id) {
       legacyTurns.add(p.turn_id);
       // Codex records a turn's duration only after its hooks return, so the ending turn is timed from its start.
-      if (p.turn_id === endingTurn) durations.set(endingTurn, Math.max(0, Date.now() - Date.parse(record.timestamp)) || 0);
+      if (p.turn_id === endingTurn) {
+        turns.add(endingTurn);
+        durations.set(endingTurn, Math.max(0, Date.now() - Date.parse(record.timestamp)) || 0);
+      }
     }
+    // A turn interrupted before its first response has no usage record. Not counted: a review's, whose start is not in this
+    // file, and one that a subagent's file copied from its parent.
+    if (p.type === 'turn_aborted' && legacyTurns.has(p.turn_id) && (!fork || meta?.history_base)) turns.add(p.turn_id);
     if ((p.type === 'task_complete' || p.type === 'turn_aborted') && p.turn_id && Number.isFinite(p.duration_ms) && p.duration_ms >= 0)
       durations.set(p.turn_id, p.duration_ms);
     if (!title) title = eventTitle(p);
