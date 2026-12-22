@@ -57,8 +57,8 @@ function eventTitle(p) {
   return raw ? Array.from(raw.trim().replace(/\s+/g, ' ')).slice(0, 100).join('') : '';
 }
 
-/** What one rollout file adds to its session. */
-async function readRollout(file) {
+/** What one rollout file adds to its session. `endingTurn` is the turn whose hook is running, if any. */
+async function readRollout(file, endingTurn) {
   const [, id, part = ''] = path.basename(file).match(rolloutName) || [];
   if (!id) return;
   let meta, started, model, title, modern, legacy, fork = false;
@@ -94,8 +94,12 @@ async function readRollout(file) {
     if (record.type === 'turn_context') model = p.model || model;
     if (record.type !== 'event_msg') continue;
     if (p.type === 'token_count' && validUsage(p.info?.total_token_usage)) legacy = p.info.total_token_usage;
-    if (p.type === 'task_started' && p.turn_id) legacyTurns.add(p.turn_id);
-    if (p.type === 'task_complete' && p.turn_id && Number.isFinite(p.duration_ms) && p.duration_ms >= 0)
+    if (p.type === 'task_started' && p.turn_id) {
+      legacyTurns.add(p.turn_id);
+      // Codex records a turn's duration only after its hooks return, so the ending turn is timed from its start.
+      if (p.turn_id === endingTurn) durations.set(endingTurn, Math.max(0, Date.now() - Date.parse(record.timestamp)) || 0);
+    }
+    if ((p.type === 'task_complete' || p.type === 'turn_aborted') && p.turn_id && Number.isFinite(p.duration_ms) && p.duration_ms >= 0)
       durations.set(p.turn_id, p.duration_ms);
     if (!title) title = eventTitle(p);
   }
@@ -192,7 +196,7 @@ async function main(args) {
     if (!id || id !== (hook.agent_id || hook.session_id)) return;
     const rollouts = [];
     for (const file of new Set([transcript, ...(later ? rolloutFiles(`rollout-*-${id}*.jsonl`) : [])]))
-      rollouts.push(await readRollout(file));
+      rollouts.push(await readRollout(file, hook.turn_id));
     if (rollouts.some(Boolean)) sync([sessionRow(rollouts.filter(Boolean))]);
   } else if (args.length === 1 && args[0] === '--help') {
     console.log('node hooks/sync-band.js --import   Import local Codex history into Ponytail Band');

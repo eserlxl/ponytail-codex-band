@@ -49,28 +49,42 @@ test('Stop and history import share idempotent session rows and preserve foreign
   assert.match(board, /<title>Ponytail Board<\/title>/);
 });
 
-test('SubagentStop and Interrupt record the session whose turn ended', t => {
+test('SubagentStop and Interrupt record the session whose turn ended, with that turn timed from its start', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
   const [root, child] = ['b1', 'b2'].map(n => '00000000-0000-0000-0000-0000000000' + n);
-  const file = id => path.join(dir, `rollout-2026-01-01T00-00-00-${id}.jsonl`);
-  for (const id of [root, child]) fs.writeFileSync(file(id), [
+  const file = id => path.join(dir, 'sessions', `rollout-2026-01-01T00-00-00-${id}.jsonl`);
+  const append = (id, records) => fs.appendFileSync(file(id), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+  const turnEvent = (type, extra, timestamp) => ({ timestamp, type: 'event_msg', payload: { type, turn_id: 't1', ...extra } });
+  const usage = (id, turn, total) => ({ type: 'token_usage_record', payload: { thread_id: id, turn_id: turn, thread_token_usage: { total_tokens: total, output_tokens: 20 } } });
+  fs.mkdirSync(path.dirname(file(root)));
+  // The first turn never got an end, as when Codex is killed. The second began just under three minutes ago; Codex
+  // writes its end only after the hooks return.
+  for (const id of [root, child]) append(id, [
     { type: 'session_meta', payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } },
-    { type: 'token_usage_record', payload: { thread_id: id, turn_id: 't1', thread_token_usage: { total_tokens: 100, output_tokens: 20 } } },
-  ].map(r => JSON.stringify(r)).join('\n') + '\n');
-  const hook = (event, extra) => execFileSync(process.execPath, ['--no-warnings', script], {
-    env, timeout: 5000, input: JSON.stringify({ hook_event_name: event, session_id: root, transcript_path: file(root), ...extra }),
-  });
-  const keys = () => (fs.existsSync(path.join(dir, 'demo.csv')) ? parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8')).slice(1).map(row => row[0]) : []);
+    turnEvent('task_started', { turn_id: 't0' }, '2026-01-01T00:00:00Z'),
+    usage(id, 't0', 50),
+    turnEvent('task_started', {}, new Date(Date.now() - 2.96 * 60000).toISOString()),
+    usage(id, 't1', 100),
+  ]);
+  const run = (args, input) => execFileSync(process.execPath, ['--no-warnings', script, ...args], { env, input, timeout: 5000 });
+  const hook = (event, extra) => run([], JSON.stringify({ hook_event_name: event, session_id: root, transcript_path: file(root), turn_id: 't1', ...extra }));
+  const rows = () => (fs.existsSync(path.join(dir, 'demo.csv')) ? parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8')).slice(1).map(row => [row[0], row[6]]) : []);
 
   // A subagent without a transcript of its own is not recorded under its parent's numbers.
   hook('SubagentStop', { agent_id: child, agent_transcript_path: null });
-  assert.deepEqual(keys(), []);
+  assert.deepEqual(rows(), []);
   hook('SubagentStop', { agent_id: child, agent_transcript_path: file(child) });
-  assert.deepEqual(keys(), ['codex-' + child]);
+  assert.deepEqual(rows(), [['codex-' + child, '3.0']]);
   hook('Interrupt');
-  assert.deepEqual(keys(), ['codex-' + child, 'codex-' + root]);
+  assert.deepEqual(rows(), [['codex-' + child, '3.0'], ['codex-' + root, '3.0']]);
+
+  // The time Codex records for the turn replaces the plugin's own.
+  append(child, [turnEvent('task_complete', { duration_ms: 60000 })]);
+  append(root, [turnEvent('turn_aborted', { duration_ms: 90000 })]);
+  run(['--import']);
+  assert.deepEqual(rows(), [['codex-' + child, '1.0'], ['codex-' + root, '1.5']]);
 
   // Codex gives an Interrupt hook 3 seconds at most and warns about a higher value.
   const { hooks } = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../hooks/hooks.json'), 'utf8'));
