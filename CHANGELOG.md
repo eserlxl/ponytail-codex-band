@@ -8,7 +8,7 @@ After the update, open a new Codex session and trust the plugin's three hooks ag
 
 ### Changed
 - `hooks/board.js` carries Ponytail's MIT notice above the five small functions that come from its code. This plugin stays under GPL-3.0-or-later.
-- The duration leaves out a pause of more than 30 minutes inside a turn, as Ponytail's import and ponytail-agy-band do, and the wait for your answer to a question. Before, an approval that waited overnight counted as hours of work. The session's next turn or an `--import` corrects a row whose session file still exists.
+- The duration leaves out a pause of more than 30 minutes inside a turn, as Ponytail's import and ponytail-agy-band do, and the wait for your answer to a question. Before, an approval that waited overnight counted as hours of work. A single tool call that takes more than 30 minutes is left out as well, since the session file does not tell it from a pause. The session's next turn or an `--import` corrects a row whose session file still exists.
 
 ### Fixed
 - While `board-threads.json` is missing or damaged, the board lists the sessions of every tool under their projects. Only Ponytail in Claude Code creates that file; until it did, a sync put those of Claude and Antigravity under "Unassigned".

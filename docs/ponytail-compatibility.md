@@ -26,7 +26,7 @@ Then it runs the installed Codex once in a temporary home, without your login: o
 | hooks | Codex installs the plugin, and its `Stop` and `SubagentStop` hooks write the session and its subagent with the right titles, turns, tokens and model, and with agent minutes, for which the subagent's answer takes 3.5 seconds |
 | import | `--import` writes the same two rows from the session files alone |
 
-A `PASS` covers only this one plain turn: try interrupted turns, going back, forks, session names, session files of older Codex versions and the place of a subagent under its session by hand.
+A `PASS` covers only this one plain turn: try interrupted turns, a question to the user, going back, forks, session names, session files of older Codex versions and the place of a subagent under its session by hand.
 
 ## What the plugin relies on
 
@@ -38,7 +38,7 @@ When a check fails, these are the places to look:
 - **Ledger header:** the first 16 columns of Ponytail's `CSV_HEADER` must stay equal to ours; columns it appends are kept and padded.
 - **Lock:** the shared `.agy-band.lock` in the ledger directory, its `pid:ms:seq` token, its 15-second stale and 5-minute hold rules, and temp files named `<file>.tmp.<pid>.<ms>.<seq>`. Ponytail 5.4.0's `hooks/band/ledger.js` releases the lock by setting its mtime to 1980 instead of deleting it.
 - **Codex hook input:** `transcript_path` and `session_id`, or `agent_transcript_path` and `agent_id` for a subagent, and `turn_id`.
-- **Codex session files:** their names (`rollout-<time>-<session ID>.jsonl`, with `_<file ID>` after going back), and the records `session_meta`, `token_usage_record`, `turn_context`, `token_count`, `task_started`, `task_complete`, `turn_aborted`, `user_message` and `item_completed`.
+- **Codex session files:** their names (`rollout-<time>-<session ID>.jsonl`, with `_<file ID>` after going back), and the records `session_meta`, `token_usage_record`, `turn_context`, `token_count`, `task_started`, `task_complete`, `turn_aborted`, `user_message`, `item_completed`, and `function_call` and `function_call_output` of the tool `request_user_input`.
 - **Codex session names:** `session_index.jsonl` in `$CODEX_HOME`, one line per naming with the session's `id` and `thread_name`.
 - **Install locations:** `plugins/cache/ponytail/ponytail/<version>` under `$CLAUDE_CONFIG_DIR`, `~/.claude`, `$CODEX_HOME` and `~/.codex`, then `~/.gemini/config/plugins/ponytail`, `~/.gemini/extensions/ponytail` and `plugins/ponytail` under both Codex folders, with the version read from `package.json`.
 
