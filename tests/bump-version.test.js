@@ -73,7 +73,7 @@ test('manifest versions stay in lockstep and scripts/bump-version.sh handles bum
           cwd: dir,
           encoding: 'utf8',
           detached: true, // Its own process group, so that a test can send it a Ctrl-C.
-          env: { ...process.env, ...extraEnv },
+          env: { ...process.env, GIT_CEILING_DIRECTORIES: tmp, ...extraEnv }, // No repository above the temp folder counts.
           timeout: 15000,
         }),
       readState: () => ({
@@ -116,6 +116,17 @@ test('manifest versions stay in lockstep and scripts/bump-version.sh handles bum
       },
       { args: ['patch'], setup: { changelog: Buffer.from([0xff, 0xfe, 0x0a]) } },
       { args: ['patch'], setup: { pluginVersion: '0.1.0', pkgVersion: '0.1.1' } },
+      // An older pre-release, in SemVer's order, or a version older than one of the two manifests.
+      ...[['1.0.0-rc.10', '1.0.0-rc.9'], ['1.0.0-beta', '1.0.0-alpha'], ['1.0.0-rc.1', '1.0.0-rc'], ['1.0.0-rc', '1.0.0-1']].map(([current, target]) => ({
+        args: [target],
+        setup: { pluginVersion: current, pkgVersion: current },
+        error: `bump-version: target '${target}' must be newer than current version '${current}'`,
+      })),
+      ...[['0.1.0', '0.3.0'], ['0.3.0', '0.1.0']].map(([pluginVersion, pkgVersion]) => ({
+        args: ['0.2.0'],
+        setup: { pluginVersion, pkgVersion },
+        error: `bump-version: target '0.2.0' must be newer than current versions (${pluginVersion}, ${pkgVersion})`,
+      })),
     ];
     for (const tc of rejectCases) {
       const fx = makeFixture(tc.setup);
@@ -138,12 +149,42 @@ test('manifest versions stay in lockstep and scripts/bump-version.sh handles bum
       assert.equal(JSON.parse(pkgRaw).version, version);
     }
 
-    // Explicit target repairs mismatched plugin.json / package.json versions into lockstep.
-    const driftFx = makeFixture({ pluginVersion: '0.1.0', pkgVersion: '0.1.1' });
-    const driftRes = driftFx.run(['0.2.0']);
-    assert.equal(driftRes.status, 0, driftRes.stderr);
-    assert.equal(JSON.parse(driftFx.readState().pluginRaw).version, '0.2.0');
-    assert.equal(JSON.parse(driftFx.readState().pkgRaw).version, '0.2.0');
+    // Newer pre-releases, and explicit targets that bring mismatched versions back into lockstep.
+    for (const [pluginVersion, pkgVersion, target] of [
+      ['1.0.0-rc.9', '1.0.0-rc.9', '1.0.0-rc.10'], ['1.0.0-1', '1.0.0-1', '1.0.0-rc'], ['1.0.0-rc', '1.0.0-rc', '1.0.0-rc.1'],
+      ['0.1.0', '0.1.1', '0.2.0'], ['0.1.0', '0.3.0', '0.3.0'], ['0.3.0', '0.1.0', '0.3.0'],
+    ]) {
+      const fx = makeFixture({ pluginVersion, pkgVersion });
+      const res = fx.run([target]);
+      assert.equal(res.status, 0, res.stderr);
+      assert.equal(JSON.parse(fx.readState().pluginRaw).version, target);
+      assert.equal(JSON.parse(fx.readState().pkgRaw).version, target);
+    }
+
+    // The whole changelog before and after a minor bump with a note: nothing is lost, and the entry is in its place.
+    const old = '## [0.1.4] - 2026-11-15\n\n### Added\n- Old\n';
+    const entry = '## [0.2.0] - DATE\n\n### Changed\n- A note\n';
+    for (const [changelog, expected] of [
+      // Drafted notes without a Changed heading.
+      [`# C\n\n## [Unreleased]\n\n### Added\n- New\n\n${old}`, `# C\n\n## [Unreleased]\n\n${entry}\n### Added\n- New\n\n${old}`],
+      // No Unreleased section; no version section at all; an empty file.
+      [`# C\n\n${old}`, `# C\n\n${entry}\n${old}`],
+      ['# C\nintro\n', `# C\nintro\n\n${entry}`],
+      ['# C\nintro', `# C\nintro\n\n${entry}`],
+      ['', entry],
+      // A commented section is not a section, and a comment under Unreleased stays there.
+      [`# C\n<!--\n## [Unreleased]\n- Example\n-->\n\n## [Unreleased]\n<!-- Notes go here. -->\n\n${old}`,
+        `# C\n<!--\n## [Unreleased]\n- Example\n-->\n\n## [Unreleased]\n\n<!-- Notes go here. -->\n\n${entry}\n${old}`],
+      // A Changed heading with no list of its own, before another heading.
+      [`# C\n\n## [Unreleased]\n\n### Changed\n\n### Fixed\n- Bug\n\n${old}`,
+        `# C\n\n## [Unreleased]\n\n## [0.2.0] - DATE\n\n### Changed\n- A note\n\n### Fixed\n- Bug\n\n${old}`],
+    ]) {
+      const fx = makeFixture({ pluginVersion: '0.1.4', pkgVersion: '0.1.4', changelog });
+      const res = fx.run(['minor', '-m', 'A note']);
+      assert.equal(res.status, 0, res.stderr);
+      assert.equal(JSON.parse(fx.readState().pkgRaw).version, '0.2.0');
+      assert.equal(fx.readState().changelogRaw.toString('utf8').replace(/(?<=\[0\.2\.0\] - )\d{4}-\d{2}-\d{2}/, 'DATE'), expected);
+    }
 
     // 3. --dry-run and Keep-a-Changelog splice modes.
     const spliceFx = makeFixture();
@@ -282,6 +323,7 @@ fs.renameSync = (source, destination) => {
       return res.stdout.trim();
     };
     git('init', '-q');
+    fs.writeFileSync(path.join(tagFx.dir, 'other.txt'), 'Tracked\n');
     git('add', '-A');
     git('commit', '-q', '-m', 'init');
 
@@ -290,8 +332,13 @@ fs.renameSync = (source, destination) => {
     assert.match(tagDry.stdout, /would commit "Release 0\.1\.1" and tag v0\.1\.1/);
     assert.equal(git('tag', '-l'), '');
 
-    const tagRes = tagFx.run(['patch', '--tag'], gitEnv);
+    // With ALLOW_DIRTY=1, the user's other edits stay out of the release commit.
+    const other = path.join(tagFx.dir, 'other.txt');
+    fs.appendFileSync(other, 'Not part of the release\n');
+    const tagRes = tagFx.run(['patch', '--tag'], { ...gitEnv, ALLOW_DIRTY: '1' });
     assert.equal(tagRes.status, 0, tagRes.stderr);
+    assert.equal(git('status', '--porcelain'), 'M other.txt');
+    git('checkout', '-q', '--', 'other.txt');
     assert.equal(JSON.parse(tagFx.readState().pluginRaw).version, '0.1.1');
     assert.equal(git('log', '-1', '--format=%s'), 'Release 0.1.1');
     assert.deepEqual(git('show', '--name-only', '--format=', 'HEAD').split('\n').sort(),
