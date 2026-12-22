@@ -9,6 +9,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - The duration leaves out a pause of more than 30 minutes inside a turn, as Ponytail's import and ponytail-agy-band do, and the wait for your answer to a question. Before, an approval that waited overnight counted as hours of work. The session's next turn or an `--import` corrects a row whose session file still exists.
 
 ### Fixed
+- While `board-threads.json` is missing or damaged, the board lists the sessions of every tool under their projects. Only Ponytail in Claude Code creates that file; until it did, a sync put those of Claude and Antigravity under "Unassigned".
 - A folder whose name ends in `.csv` in the ledger folder no longer keeps the board from being rebuilt.
 
 ## [0.4.0] - 2026-12-22

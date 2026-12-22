@@ -672,7 +672,9 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
 `);
   const ledgerDir = path.join(dir, 'band');
   fs.mkdirSync(ledgerDir);
-  fs.writeFileSync(path.join(ledgerDir, 'demo.csv'), CSV_HEADER + '\nclaude-1,2026-01-01 00:00,demo\n');
+  // The key of a Claude session: its ID and its start.
+  const session = '00000000-0000-0000-0000-0000000000c4';
+  fs.writeFileSync(path.join(ledgerDir, 'demo.csv'), `${CSV_HEADER}\nclaude-1,2026-01-01 00:00,demo\n${session}-1767225600,2026-01-01 00:00,demo\n`);
   const index = path.join(ledgerDir, 'board-threads.json');
   const claude = '{"claude-1":{"kind":"chat","title":"Kept"}';
   fs.writeFileSync(index, claude + ',"codex-00000000-0000-0000-0000":{"kind":"chat","title":"Kept"}}', { mode: 0o600 });
@@ -696,7 +698,7 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
     const res = run(['--import']);
     assert.equal(res.status, 0, res.stderr);
     assert.equal(JSON.parse(res.stdout).renderer, 'ponytail');
-    assert.equal(fs.readFileSync(path.join(ledgerDir, 'board.html'), 'utf8'), `L:4:claude-1|codex-${child}|codex-${id}|codex-${grandchild}:${metadata}`);
+    assert.equal(fs.readFileSync(path.join(ledgerDir, 'board.html'), 'utf8'), `L:5:${session}-1767225600|claude-1|codex-${child}|codex-${id}|codex-${grandchild}:${metadata}`);
   }
 
   // Ponytail 5.4.0's board lists a row under its project only through this index, so Codex sessions get entries.
@@ -713,14 +715,15 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
   assert.equal(fs.readFileSync(index, 'utf8'), indexed);
   assert.equal(fs.statSync(index).ino, ino);
 
-  // Ponytail scans the Claude history only while the file is missing, and rebuilds a damaged one itself.
-  for (const damaged of ['{"claude-1":', 'null', '[]']) {
+  // Ponytail scans the Claude history only while the file is missing or damaged, and then writes it. Until then nobody has
+  // entered the other rows, and the page lists the sessions among those too.
+  for (const damaged of ['{"claude-1":', 'null', '[]', '1', '']) {
     fs.writeFileSync(index, damaged);
-    importBoard(damaged);
+    importBoard(`{"${session}":{"kind":"chat"},${codex('')}`);
     assert.equal(fs.readFileSync(index, 'utf8'), damaged);
   }
   fs.rmSync(index);
-  importBoard(`{${codex('')}`);
+  importBoard(`{"${session}":{"kind":"chat"},${codex('')}`);
   assert.equal(fs.existsSync(index), false);
 
   // A file size limit stands in for a nearly full disk: first the index does not fit, then the page. The other one is written,
@@ -735,7 +738,7 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
   };
   const large = 'x'.repeat(200000);
   const metadata = `{"claude-1":{"kind":"chat","title":"${large}"}}`;
-  assert.deepEqual(limited(metadata), [metadata, 'L:4:']);
+  assert.deepEqual(limited(metadata), [metadata, 'L:5:']);
   fs.appendFileSync(path.join(ledgerDir, 'demo.csv'), `claude-${large},2026-01-01 00:00,demo\n`);
   assert.deepEqual(limited(claude + '}'), [`${claude},${codex('').replace(/"kind":"child","parent":"[^"]+"/g, '"kind":"chat"')}`, 'old']);
 });

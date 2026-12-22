@@ -371,22 +371,26 @@ function renderStandaloneBoardHtml(tasks, templateError) {
 }
 
 /**
- * The text of Ponytail's thread index with an entry for every Codex row: Ponytail 5.4.0's board lists a row under its
- * project only if it has one. `parents` maps a subagent's key to the key of the session that started it.
+ * Ponytail's thread index with an entry for every Codex row, and whether the file holds an index at all: Ponytail 5.4.0's
+ * board lists a row under its project only if it has an entry. `parents` maps a subagent's key to the key of the session
+ * that started it.
  */
 function indexCodexThreads(text, tasks, parents) {
-  let index;
-  try { index = JSON.parse(text || '{}'); } catch {}
-  if (!index) return text;
+  let saved;
+  try { saved = JSON.parse(text); } catch {}
+  const sound = Boolean(saved) && typeof saved === 'object' && !Array.isArray(saved);
+  const index = sound ? saved : {};
   // Ponytail takes trailing digits of a key for a start time and looks the row up without them.
   const threadId = key => key.replace(/-\d+$/, '');
   for (const { key } of tasks) {
-    if (!key?.startsWith('codex-')) continue;
+    // Until Ponytail has made or repaired the file, no other writer can have entered its rows either. Ponytail joins the rows
+    // of one ID, so without a UUID, nightly-1 and nightly-2 of another program would become one task.
+    if (!key?.startsWith('codex-') && (sound || !/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}(-\d+)?$/i.test(key))) continue;
     const parent = parents?.get(key);
     if (parent) index[threadId(key)] = { ...index[threadId(key)], kind: 'child', parent: threadId(parent) };
     else index[threadId(key)] ??= { kind: 'chat' };
   }
-  return JSON.stringify(index);
+  return { index: JSON.stringify(index), sound };
 }
 
 /** Rebuild board.html from the ledgers. The caller holds the ledger lock. */
@@ -402,11 +406,11 @@ function rebuildBoardHtml(ledgerDir, ponytailDir, parents) {
     const tasks = csvFiles.flatMap(f => board.tasksFrom(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
     let text = '';
     try { text = fs.readFileSync(indexFile, 'utf8'); } catch {}
-    const index = indexCodexThreads(text, tasks, parents);
+    const { index, sound } = indexCodexThreads(text, tasks, parents);
     // One may fail without the other: on a full disk, or when the index cannot be replaced.
     try {
-      // Never create the index: Ponytail reads the Claude history only while it is missing.
-      if (text && index !== text) writeAtomic(indexFile, index);
+      // Never create or repair the file: Ponytail reads the Claude history only while it is missing or damaged.
+      if (sound && index !== text) writeAtomic(indexFile, index);
     } finally {
       writeAtomic(boardFile, board.boardHtml(tasks, Date.now(), index)); // Boards before Ponytail 5.4.0 ignore the index.
     }
