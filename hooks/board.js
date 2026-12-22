@@ -228,8 +228,8 @@ function parseCsvLocal(text) {
     } else if (c === ',') {
       row.push(field);
       field = '';
-    } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++;
+    } else if (c === '\n' || (c === '\r' && text[i + 1] === '\n')) {
+      // Ponytail's rule: only LF and CRLF end a record, since old writers left bare carriage returns in titles.
       row.push(field);
       if (row.some(f => f !== '')) rows.push(row);
       row = [];

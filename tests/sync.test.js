@@ -31,17 +31,20 @@ test('Stop and history import share idempotent session rows and preserve foreign
   rollout('archived_sessions', child, [meta(child), meta(id), legacy, modern, modern]);
   const ledger = path.join(dir,'demo.csv');
   const foreign = ['claude-key','','demo','older, task','','','','500','','','','','','','',''];
-  fs.writeFileSync(ledger, CSV_HEADER + '\n' + foreign.join(',').replace('older, task','"older, task"') + '\n');
+  // Old writers left a bare carriage return in a title unquoted; it does not end the row.
+  const old = ['claude-old','','demo','fix the\rbug','1.25','3','4.0','1000','100','','','','','','','Claude'];
+  fs.writeFileSync(ledger, CSV_HEADER + '\n' + foreign.join(',').replace('older, task','"older, task"') + '\n' + old.join(',') + '\r\n');
   run([], JSON.stringify({ hook_event_name: 'Stop', session_id: id, transcript_path: file }));
-  assert.equal(parseCsvLocal(fs.readFileSync(ledger,'utf8')).length, 3);
+  assert.equal(parseCsvLocal(fs.readFileSync(ledger,'utf8')).length, 4);
   const result = JSON.parse(run(['--import']));
-  assert.equal(result.totalTasks, 3);
+  assert.equal(result.totalTasks, 4);
   assert.equal(result.sessions, 2);
   const first = fs.readFileSync(ledger,'utf8');
   run(['--import']);
   assert.equal(fs.readFileSync(ledger,'utf8'), first);
-  const [,kept,parent,subagent] = parseCsvLocal(first);
+  const [,kept,keptOld,parent,subagent] = parseCsvLocal(first);
   assert.deepEqual(kept, foreign);
+  assert.deepEqual(keptOld, old);
   assert.deepEqual(parent.slice(7,9), ['100','20']);
   assert.deepEqual(subagent.slice(7,9), ['41','9']);
   const board = fs.readFileSync(result.boardFile,'utf8');
