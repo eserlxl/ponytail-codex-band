@@ -90,6 +90,8 @@ async function readRollout(file, endingTurn) {
   // The token_count events so far, added up, and the last of them.
   const legacy = { ...offset };
   let count = { ...offset };
+  // Every total that the file's counter had.
+  const counters = new Set();
   for await (const line of readLines(file)) {
     let record;
     try { record = JSON.parse(line); } catch { continue; }
@@ -112,6 +114,7 @@ async function readRollout(file, endingTurn) {
         if (offset.total_tokens > 0) for (const turn of legacyTurns) turns.add(turn);
       }
       modern = p.thread_token_usage;
+      counters.add(modern.total_tokens);
       if (p.turn_id) turns.add(p.turn_id);
     }
     if (record.type === 'turn_context') model = p.model || model;
@@ -121,6 +124,7 @@ async function readRollout(file, endingTurn) {
       // When a request exceeds the context window, Codex puts the window size in the total and zero in the rest: not usage.
       if (next.input_tokens || next.output_tokens) for (const field in legacy) legacy[field] += next[field] - count[field];
       count = next;
+      counters.add(count.total_tokens);
     }
     if (p.type === 'task_started' && p.turn_id) {
       legacyTurns.add(p.turn_id);
@@ -144,8 +148,7 @@ async function readRollout(file, endingTurn) {
   // review ("guardian") is an instruction that Codex wrote.
   const ownTitle = (!fork || meta.history_base) && !meta.source?.subagent?.other && title;
   return { id, part, meta, started, model, title: ownTitle, turns: modern ? turns : legacyTurns, durations,
-    total: usage.total_tokens + offset.total_tokens, output: usage.output_tokens + offset.output_tokens,
-    inherited: fork && !part ? -offset.total_tokens : 0 };
+    total: usage.total_tokens + offset.total_tokens, output: usage.output_tokens + offset.output_tokens, counters };
 }
 
 /** The ledger row of one session: its files added up, each once, from the copy with the most tokens. */
@@ -153,7 +156,7 @@ function sessionRow(rollouts) {
   const copies = new Map();
   for (const r of rollouts) if (!(copies.get(r.part)?.total >= r.total)) copies.set(r.part, r);
   const files = [...copies.values()].sort((a, b) => a.started - b.started);
-  const [{ id, meta, started, inherited }] = files;
+  const [{ id, meta, started, counters }] = files;
   const { model } = files.at(-1);
   const sum = values => values.reduce((a, b) => a + b, 0);
   const turns = new Set(files.flatMap(f => [...f.turns]));
@@ -166,7 +169,7 @@ function sessionRow(rollouts) {
     model ? 'Codex · ' + model.replaceAll('-', ' ') : 'Codex'];
   // Not ledger columns: sync() and the board's index use them. Like Codex, look in both places for the parent.
   const parent = meta.parent_thread_id || meta.source?.subagent?.thread_spawn?.parent_thread_id;
-  return Object.assign(row, { inherited, parent: parent && `codex-${parent}` });
+  return Object.assign(row, { counters, parent: parent && `codex-${parent}` });
 }
 
 /** Every rollout file whose name matches, from the active and the archived sessions. */
@@ -201,10 +204,9 @@ function sync(rows) {
         const merged = prior.map(row => {
           const next = pending.get(row[0]);
           pending.delete(row[0]);
-          // A smaller count never replaces a larger one, except in a fork's row from 0.3.4 or earlier: it includes the
-          // tokens the fork inherited. Those versions titled every fork by its ID.
-          const extra = row[3] === `Codex · ${row[0].slice(-8)}` ? next?.inherited || 0 : 0;
-          return next && next[7] + extra >= Number(row[7]) ? fit(next) : row;
+          // A smaller count never replaces a larger one, unless the row holds a total of the counter itself, as rows did up
+          // to 0.3.4: with the tokens a fork inherited, or the size of the context window after a request that did not fit.
+          return next && (next[7] >= Number(row[7]) || next.counters?.has(Number(row[7]))) ? fit(next) : row;
         });
         const csv = [columns, ...merged.concat([...pending.values()].map(fit)).map(row => row.map(csvField).join(','))].join('\n') + '\n';
         if (csv === contents || writeAtomic(file, csv, contents)) break;

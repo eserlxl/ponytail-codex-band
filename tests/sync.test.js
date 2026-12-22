@@ -337,11 +337,11 @@ test('a session counts what its own rollout files add: after going back, in a fo
   // Its first response reported no tokens, and its last turn was interrupted before the first response.
   rollout('sessions', 2, fork, { forked_from_id: root, history_base: { thread_id: root } }, [spend(fork, 'f1', 300, 0), spend(fork, 'f1', 400), spend(fork, 'f2', 500),
     event({ type: 'task_started', turn_id: 'f3' }), event({ type: 'turn_aborted', turn_id: 'f3', duration_ms: 60000 })]);
-  fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${fork},,demo,Codex · ${fork.slice(-8)},,2,0.0,500,100,,,,,,,\n`);
+  fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${fork},,demo,,,2,0.0,500,100,,,,,,,\n`);
   // An old fork row that counted more than its file holds now, inherited tokens included.
   rollout('sessions', 7, cut, { forked_from_id: root, history_base: { thread_id: root } }, [spend(cut, 'c1', 400)]);
-  const cutRow = [cut, 'Codex · ' + cut.slice(-8), '3', '0.0', '600', '120', 'Codex'];
-  fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${cut},,demo,${cutRow[1]},,3,0.0,600,120,,,,,,,Codex\n`);
+  const cutRow = [cut, '', '3', '0.0', '600', '120', 'Codex'];
+  fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${cut},,demo,,,3,0.0,600,120,,,,,,,Codex\n`);
   // A fork that this version recorded, with a turn that this reading of its file does not hold.
   rollout('sessions', 6, titled, { forked_from_id: root, history_base: { thread_id: root } }, [...prompt('Another way', 'gpt-2'), spend(titled, 't1', 400), spend(titled, 't2', 500)]);
   fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${titled},,demo,Another way,,3,0.0,300,60,,,,,,,Codex\n`);
@@ -353,18 +353,20 @@ test('a session counts what its own rollout files add: after going back, in a fo
   const oldFile = rollout('sessions', 3, old, {}, [start('o1'), count(100), full, afterFull, start('o2'), spend(old, 'o2', 100), afterFull]);
   rollout('sessions', 4, long, {}, [start('l1'), full, start('l2'), spend(long, 'l2', 100), afterFull]);
   rollout('sessions', 5, none, {}, [start('n1'), full]);
+  // What 0.3.4 recorded for the second one before its next turn.
+  fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${long},,demo,,,1,0.0,9000,0,,,,,,,Codex\n`);
   run(['--import']);
   const forkRow = [fork, 'Codex · ' + fork.slice(-8), '3', '1.0', '200', '40', 'Codex'];
   const oldRow = minutes => [old, 'Codex · ' + old.slice(-8), '2', minutes, '300', '60', 'Codex'];
   const longRow = [long, 'Codex · ' + long.slice(-8), '1', '0.0', '100', '20', 'Codex'];
   const titledRow = [titled, 'Another way', '3', '0.0', '300', '60', 'Codex'];
-  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, oldRow('0.0'), longRow]);
+  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, longRow, oldRow('0.0')]);
 
   // With its later file gone the first session adds up to less, so its row stays; at an equal count the newer reading counts.
   for (const folder of ['sessions', 'archived_sessions']) fs.rmSync(path.join(dir, folder, path.basename(later)));
   fs.appendFileSync(oldFile, JSON.stringify(event({ type: 'task_complete', turn_id: 'o1', duration_ms: 60000 })) + '\n');
   run(['--import']);
-  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, oldRow('1.0'), longRow]);
+  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, longRow, oldRow('1.0')]);
 });
 
 test('history import reads dated folders into the default ledger folder and writes whole rows and a readable board', t => {
