@@ -38,13 +38,11 @@ const report = (install, check, ok, detail) => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${install} ${check}${detail ? ': ' + detail : ''}`);
 };
 
-async function withTemp(fn) {
+function withTemp(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-compat-'));
-  try {
-    return await fn(dir);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  // Not in a finally block: Node ends without it if a promise of Ponytail's never settles.
+  process.once('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  return fn(dir);
 }
 
 function ponytailHeader(dir) {
@@ -75,7 +73,7 @@ async function checkInstall(name, dir) {
       const ledgerDir = path.join(tmp, 'band');
       fs.mkdirSync(ledgerDir);
       const index = path.join(ledgerDir, 'board-threads.json');
-      fs.writeFileSync(index, '{}');
+      fs.writeFileSync(index, '{"gone":{"kind":"chat"}}'); // Without a row: Ponytail's scan drops it, if it still uses this file.
       const file = path.join(ledgerDir, 'compat.csv');
       const width = header.split(',').length;
       const claude = ['compat-claude', '2026-01-01 00:00', 'compat', 'Claude row', '0.5', '1', '1.0', '10', '5'];
@@ -108,8 +106,9 @@ async function checkInstall(name, dir) {
       (await import(pathToFileURL(path.join(dir, 'hooks', 'band', 'navigation.mjs')))).navigation(tasks);
       const listed = tasks.find(t => t.key === `codex-${id}`)?.root?.project;
       await require(threadsJs).indexThreads(ledgerDir, path.join(tmp, 'projects'));
-      const entry = JSON.parse(fs.readFileSync(index, 'utf8'))[`codex-${id}`]?.kind;
-      report(name, 'board index', listed === 'compat' && entry === 'chat', `session listed under ${listed}, its entry after Ponytail's scan: ${entry}`);
+      const { gone, [`codex-${id}`]: entry } = JSON.parse(fs.readFileSync(index, 'utf8'));
+      report(name, 'board index', listed === 'compat' && entry?.kind === 'chat' && !gone,
+        `session listed under ${listed}, its entry after Ponytail's scan: ${entry?.kind}` + (gone ? '; the scan left board-threads.json as it was' : ''));
     });
   }
 

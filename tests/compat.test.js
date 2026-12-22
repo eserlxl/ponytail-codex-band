@@ -39,9 +39,9 @@ function runCompat(t, header, files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-compat-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fakePonytail(path.join(dir, 'ponytail'), header, files);
-  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: 'ponytail' };
+  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: 'ponytail', TMPDIR: dir };
   return new Promise(resolve => execFile(process.execPath, ['--no-warnings', compat], { cwd: dir, env, timeout: 30000 },
-    (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr })));
+    (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr, left: fs.readdirSync(dir).filter(name => name !== 'ponytail') })));
 }
 
 test('compat passes a working Ponytail and skips the index and lock checks without their files', async t => {
@@ -62,25 +62,30 @@ export function boardHtml(tasks: { key: string }[], now: number, metadata: strin
 }
 `;
   const extended = CSV_HEADER + ',import_usage'; // Ponytail 5.4.0 and later.
-  const kept = await runCompat(t, extended, { board, threads: '', ledger: '' });
+  // Like Ponytail's scan, it drops an entry without a row.
+  const threads = `const fs = require('fs'), file = dir + '/board-threads.json', { gone, ...index } = JSON.parse(fs.readFileSync(file)); fs.writeFileSync(file, JSON.stringify(index));`;
+  const kept = await runCompat(t, extended, { board, threads, ledger: '' });
   assert.equal(kept.status, 0, kept.stdout + kept.stderr);
   assert.match(kept.stdout, /^PASS .* board index: session listed under compat, its entry after Ponytail's scan: chat$/m);
   assert.doesNotMatch(kept.stdout, /^SKIP/m);
 
   for (const [files, expected] of [
     [{ threads: `require('fs').writeFileSync(dir + '/board-threads.json', '{}')` }, /^FAIL .* board index: session listed under compat, its entry after Ponytail's scan: undefined$/m],
+    // Ponytail keeps its index in another file.
+    [{ threads: '' }, /^FAIL .* board index: session listed under compat, its entry after Ponytail's scan: chat; the scan left board-threads\.json as it was$/m],
     // Ponytail's own rule files the session under no project, or under another one.
-    [{ threads: '', navigation: '' }, /^FAIL .* board index: session listed under undefined, its entry after Ponytail's scan: chat$/m],
-    [{ threads: '', navigation: 'for (const t of tasks) t.root = { project: "other" };' }, /^FAIL .* board index: session listed under other, /m],
+    [{ navigation: '' }, /^FAIL .* board index: session listed under undefined, its entry after Ponytail's scan: chat$/m],
+    [{ navigation: 'for (const t of tasks) t.root = { project: "other" };' }, /^FAIL .* board index: session listed under other, /m],
     // A file that 5.4.0 has is gone.
-    [{}, /^FAIL .* checks stopped: Cannot find module .*threads\.js/m],
-    [{ threads: '', ledger: undefined }, /^FAIL .* lock interop: exits 1,1,0,0, .*Cannot find module/m],
+    [{ threads: undefined }, /^FAIL .* checks stopped: Cannot find module .*threads\.js/m],
+    [{ ledger: undefined }, /^FAIL .* lock interop: exits 1,1,0,0, .*Cannot find module/m],
     // A scan that never ends: Node stops with the checks that are left undone.
     [{ threads: 'await new Promise(() => {});' }, /^PASS .* ledger header and rows$/m],
   ]) {
-    const res = await runCompat(t, extended, { board, ledger: '', ...files });
+    const res = await runCompat(t, extended, { board, threads, ledger: '', ...files });
     assert.match(res.stdout, expected);
     assert.equal(res.status, 1, res.stdout);
+    assert.deepEqual(res.left, []);
   }
 });
 
