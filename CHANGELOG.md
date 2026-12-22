@@ -23,23 +23,23 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - Ponytail's board shows a dash under Tests for a Codex session, whose test results the plugin does not know; before, it said "not run". Existing rows change at the session's next turn or the next `--import`, if its session file still exists.
 
 ### Fixed
-- The plain table no longer shows a cost total. It read $0.00 for Codex sessions, which have no price, and added saved copies of a Claude session twice. Token counts look the same in every browser: 1,234 no longer reads as 1.234 beside minutes with a decimal point.
-- A request that exceeds the context window no longer counts as usage. Codex puts the size of the window into its counter then, and the plugin recorded that number for a session begun by an older Codex, 258,600 tokens for one that used 300, and for one whose first prompt did not fit. The session's next turn or `--import` corrects such a row if its session file still exists.
-- Hooks that start at the same moment, such as those of several subagents, no longer hold the ledger lock together after Ponytail 5.4.0 has written; a row could get lost.
-- The lock of a killed process is taken over also when the clock was set back in the meantime. Before, every hook and import failed until the clock reached the lock's date.
-- In a folder it cannot write, such as in Codex's sandbox, an import fails at once with the real error. Before, it could wait 5 seconds and blame the ledger lock. After a full disk, the next sync works as soon as there is space again; the board that is there stays until then.
-- A prompt or an answer that holds a Unicode line or paragraph separator (U+2028, U+2029), as text copied from a web page can, is read like any other. Before, that record was skipped, so the session could lose its title or a turn's tokens.
-- A sync keeps a row whose title holds a bare carriage return, as old Ponytail versions wrote them. Before, it cut that row in two for good, and the task was missing from the board.
-- `bump-version.sh --tag` restores the version files when the commit fails or is stopped, for example with Ctrl-C at the signing prompt or by closing the terminal; before, they stayed changed and the next run skipped a version. Ctrl-C while the files are written no longer leaves them half changed, with or without `--tag`. If only the tag fails, it prints the command that finishes the release. `--dry-run --tag` reports a tag that already exists, and the printed push uses `--atomic`, so a rejected branch no longer leaves its tag on the remote.
-- `bump-version.sh --gate` works with uncommitted edits (`ALLOW_DIRTY=1`); before, its own test failed then.
-- `npm run compat` reports a Ponytail that moved a file or throws as a `FAIL` line and goes on with the next install; before, it stopped with a stack trace.
 - Subagents and interrupted turns are recorded when they end, through Codex's `SubagentStop` and `Interrupt` hooks; before, they were missing until the next `--import`. Codex asks you to review the plugin's hooks again after this update, so approve all three on the `/hooks` screen.
 - The duration includes the turn that just ended and interrupted turns. Before, the hook left out the last turn, so a session with one turn stayed at 0.0 minutes until the next `--import`, and an interrupted turn was never counted.
 - A forked session's row holds only what the fork itself used. Before, it also included every token of the session it was forked from: a session, a fork of it and a fork of that fork that used 700 tokens together were recorded as 400, 500 and 600. The session's next turn or `--import` corrects such a row, if its session file still exists.
 - A session keeps counting after you go back to an earlier prompt. Codex continues it in a second file, which was skipped, so all later turns were missing.
 - A session that began under a Codex version without per-response usage records and went on under a newer one counts all of its turns; before, only the newer ones.
-- `npm run compat` also removes its temporary folders when Ctrl-C stops it.
+- A request that exceeds the context window no longer counts as usage. Codex puts the size of the window into its counter then, and the plugin recorded that number for a session begun by an older Codex, 258,600 tokens for one that used 300, and for one whose first prompt did not fit. The session's next turn or `--import` corrects such a row if its session file still exists.
+- A prompt or an answer that holds a Unicode line or paragraph separator (U+2028, U+2029), as text copied from a web page can, is read like any other. Before, that record was skipped, so the session could lose its title or a turn's tokens.
+- Hooks that start at the same moment, such as those of several subagents, no longer hold the ledger lock together after Ponytail 5.4.0 has written; a row could get lost.
+- A sync keeps a row whose title holds a bare carriage return, as old Ponytail versions wrote them. Before, it cut that row in two for good, and the task was missing from the board.
 - The board is also rebuilt while Emacs holds unsaved changes to a ledger. Its marker file made every sync and import stop after the ledgers were written.
+- The lock of a killed process is taken over also when the clock was set back in the meantime. Before, every hook and import failed until the clock reached the lock's date.
+- In a folder it cannot write, such as in Codex's sandbox, an import fails at once with the real error. Before, it could wait 5 seconds and blame the ledger lock. After a full disk, the next sync works as soon as there is space again; the board that is there stays until then.
+- The plain table no longer shows a cost total. It read $0.00 for Codex sessions, which have no price, and added saved copies of a Claude session twice. Token counts look the same in every browser: 1,234 no longer reads as 1.234 beside minutes with a decimal point.
+- `bump-version.sh --tag` restores the version files when the commit fails or is stopped, for example with Ctrl-C at the signing prompt or by closing the terminal; before, they stayed changed and the next run skipped a version. Ctrl-C while the files are written no longer leaves them half changed, with or without `--tag`. If only the tag fails, it prints the command that finishes the release. `--dry-run --tag` reports a tag that already exists, and the printed push uses `--atomic`, so a rejected branch no longer leaves its tag on the remote.
+- `bump-version.sh --gate` works with uncommitted edits (`ALLOW_DIRTY=1`); before, its own test failed then.
+- `npm run compat` reports a Ponytail that moved a file or throws as a `FAIL` line and goes on with the next install; before, it stopped with a stack trace.
+- `npm run compat` also removes its temporary folders when Ctrl-C stops it.
 
 ## [0.3.4] - 2026-12-15
 

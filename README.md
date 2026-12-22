@@ -3,7 +3,7 @@
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Node.js >= 22.13](https://img.shields.io/badge/node-%3E%3D22.13-brightgreen.svg)](package.json)
 
-A local plugin that shows the tokens used in Codex sessions on the Ponytail Band board, per project. Requires Node.js 22.13 or later.
+A local plugin that shows the tokens used in Codex sessions per project: on the Band board of [Ponytail](https://github.com/DietrichGebert/ponytail), a separate plugin, or in a plain table if Ponytail is not installed. Requires Node.js 22.13 or later.
 
 ## Contents
 

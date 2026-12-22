@@ -255,7 +255,7 @@ async function main(args) {
     }
     const names = givenNames();
     const rows = [...Map.groupBy(rollouts, rollout => rollout.id).values()].map(files => sessionRow(files, names));
-    for (const row of rows) if (!row[7]) console.error(`skip ${row[0]}: no token usage of its own`);
+    for (const row of rows) if (!row[7]) console.error(`skip ${row[0]}: no token usage recorded as its own`);
     console.log(JSON.stringify({ sessions: rows.filter(row => row[7]).length, ...sync(rows) }));
   } else if (!args.length && !process.stdin.isTTY) {
     const hook = await json(process.stdin);

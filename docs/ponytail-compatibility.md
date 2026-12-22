@@ -26,6 +26,8 @@ Then it runs the installed Codex once in a temporary home, without your login: o
 | hooks | Codex installs the plugin, and its `Stop` and `SubagentStop` hooks write the session and its subagent with the right titles, turns, tokens and model, and with agent minutes, for which the subagent's answer takes 3.5 seconds |
 | import | `--import` writes the same two rows from the session files alone |
 
+A `PASS` covers only this one plain turn: try interrupted turns, going back, forks, session names, session files of older Codex versions and the place of a subagent under its session by hand.
+
 ## What the plugin relies on
 
 When a check fails, these are the places to look:

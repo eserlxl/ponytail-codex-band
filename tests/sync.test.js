@@ -302,7 +302,7 @@ test('history import skips unreadable rollout entries and imports valid sessions
   assert.match(warnings[0], /^skip .*rollout-00000000-0000-0000-0000-00000000000d\.jsonl: no session header$/);
   assert.match(warnings[1], /^skip .*rollout-00000000-0000-0000-0000-00000000000a\.jsonl: EISDIR/);
   assert.match(warnings[2], /^skip .*rollout-00000000-0000-0000-0000-00000000000e\.jsonl: no session header$/);
-  assert.equal(warnings[3], 'skip codex-00000000-0000-0000-0000-00000000000c: no token usage of its own');
+  assert.equal(warnings[3], 'skip codex-00000000-0000-0000-0000-00000000000c: no token usage recorded as its own');
   assert.deepEqual(fs.readdirSync(dir).filter(name => name.endsWith('.csv')), ['demo.csv']);
   const rows = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'));
   assert.equal(rows.length, 2);
