@@ -10,8 +10,9 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
-// In a git hook these name the real repository; the test's own repositories must not write to it.
-for (const key of Object.keys(process.env)) if (key.startsWith('GIT_')) delete process.env[key];
+// In a git hook the GIT_ variables name the real repository; the test's own repositories must not write to it. The release
+// gate hands on ALLOW_DIRTY.
+for (const key of Object.keys(process.env)) if (key.startsWith('GIT_') || key === 'ALLOW_DIRTY') delete process.env[key];
 
 test('manifest versions stay in lockstep and scripts/bump-version.sh handles bumps, dry-run, guards, --gate, rollback, and --tag', () => {
   const BUMP_SCRIPT = path.join(PLUGIN_ROOT, 'scripts', 'bump-version.sh');
@@ -376,9 +377,9 @@ fs.renameSync = (source, destination) => {
 
     // The release is committed but the tag cannot be signed, or Ctrl-C ends the signing: say how to finish it.
     git('config', 'tag.gpgSign', 'true');
-    const stopped = path.join(tagFx.dir, '.git', 'gpg.sh');
-    fs.writeFileSync(stopped, '#!/bin/sh\nkill -INT 0\n', { mode: 0o755 });
-    for (const [version, program] of [['0.1.2', 'false'], ['0.1.3', stopped]]) {
+    const gpg = path.join(tagFx.dir, '.git', 'gpg.sh');
+    fs.writeFileSync(gpg, '#!/bin/sh\nkill -INT 0\n', { mode: 0o755 });
+    for (const [version, program] of [['0.1.2', 'false'], ['0.1.3', gpg]]) {
       git('config', 'gpg.program', program);
       const untagged = tagFx.run(['patch', '--tag'], { ...gitEnv, ALLOW_DIRTY: '1' });
       assert.equal(untagged.status, 1, untagged.stderr);
@@ -389,12 +390,21 @@ fs.renameSync = (source, destination) => {
 
     // A Ctrl-C after git has made the commit undoes nothing.
     git('config', 'tag.gpgSign', 'false');
-    fs.writeFileSync(path.join(path.dirname(hook), 'post-commit'), '#!/bin/sh\nkill -INT 0\n', { mode: 0o755 });
+    const postCommit = path.join(path.dirname(hook), 'post-commit');
+    fs.writeFileSync(postCommit, '#!/bin/sh\nkill -INT 0\n', { mode: 0o755 });
     const late = tagFx.run(['patch', '--tag'], gitEnv);
     assert.equal(late.status, 0, late.stderr);
     assert.equal(JSON.parse(tagFx.readState().pkgRaw).version, '0.1.4');
     assert.equal(git('describe', '--exact-match'), 'v0.1.4');
     assert.equal(git('status', '--porcelain'), '');
+    fs.rmSync(postCommit);
+
+    // Where commits are signed, so is the tag. A stand-in signs here, so no key is needed.
+    git('config', 'commit.gpgSign', 'true');
+    fs.writeFileSync(gpg, '#!/bin/sh\ncat > /dev/null\nprintf "\\n[GNUPG:] SIG_CREATED \\n" >&2\necho stand-in signature\n');
+    const signed = tagFx.run(['patch', '--tag'], gitEnv);
+    assert.equal(signed.status, 0, signed.stderr);
+    assert.match(git('cat-file', 'tag', 'v0.1.5'), /^stand-in signature$/m);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
