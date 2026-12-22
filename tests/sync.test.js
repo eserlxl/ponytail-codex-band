@@ -656,7 +656,8 @@ test('history import keeps a ledger header that Ponytail extended and pads its r
   assert.equal(rows[1].length, 18);
   assert.equal(rows[1][16], '');
 
-  // The padded row compares equal, so a second import leaves the file alone.
+  // What the user writes into their own column stays: the row compares equal, so a second import leaves the file alone.
+  fs.writeFileSync(ledger, fs.readFileSync(ledger, 'utf8').replace(/,\n$/, ',7\n'));
   const before = fs.statSync(ledger);
   const again = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
   assert.equal(again.status, 0, again.stderr);

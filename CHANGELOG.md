@@ -13,6 +13,7 @@ After the update, open a new Codex session and trust the plugin's three hooks ag
 ### Fixed
 - While `board-threads.json` is missing or damaged, the board lists the sessions of every tool under their projects. Only Ponytail in Claude Code creates that file; until it did, a sync put those of Claude and Antigravity under "Unassigned".
 - A column of your own in a ledger keeps a name with a comma or a quote. Before, the next sync wrote the name without quotes: the columns shifted, and after a quote no row of the file could be read.
+- What you write into a column of your own stays in the row of a Codex session. Before, the session's next turn or an import emptied it. Ponytail 5.4.0 itself still removes the name of such a column when it records a Claude Code task in the same ledger.
 - A folder whose name ends in `.csv` in the ledger folder no longer keeps the board from being rebuilt.
 - A linked ledger that cannot be opened, for example because its folder may not be entered, stops the rebuild with the reason again, and the page keeps its rows. Since 0.4.0 they were left out in silence.
 - The board finds a Ponytail that is installed only for Antigravity, or only in `~/.codex` while `CODEX_HOME` names another folder, as ponytail-agy-band does. Before, the page switched between Ponytail's board and the plain table with the tool that wrote last.

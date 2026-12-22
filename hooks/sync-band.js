@@ -235,22 +235,23 @@ function sync(rows) {
       for (let attempt = 1; ; attempt++) {
         const contents = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
         const [header = CSV_HEADER.split(','), ...prior] = parseCsvLocal(contents);
-        // Ponytail 5.4.0 appends columns (import_usage) to the shared header: keep it, and pad our rows to it.
+        // Ponytail 5.4.0 appends columns (import_usage) to the shared header, and so can the user: keep it, and pad our rows to it
+        // with what the replaced row held there.
         const columns = header.map(csvField).join(',');
         if (!(columns + ',').startsWith(CSV_HEADER + ',')) throw new Error('Unknown ledger schema in ' + file);
-        const fit = row => row.concat(Array(Math.max(0, header.length - row.length)).fill(''));
+        const fit = (row, old = []) => header.map((_, i) => (i < row.length ? row[i] : old[i]));
         const pending = new Map(updates.map(row => [row[0], row]));
         const merged = prior.map(row => {
           const next = pending.get(row[0]);
           pending.delete(row[0]);
           // A smaller count never replaces a larger one, unless the row holds a total of the counter itself, as rows did up
           // to 0.3.4: with the tokens a fork inherited, or the size of the context window after a request that did not fit.
-          return next && (next[7] >= Number(row[7]) || next.counters?.has(Number(row[7]))) ? fit(next) : row;
+          return next && (next[7] >= Number(row[7]) || next.counters?.has(Number(row[7]))) ? fit(next, row) : row;
         });
         // A session without tokens gets no row of its own; its count only corrects one that is there.
         const added = [...pending.values()].filter(row => row[7]);
         if (!merged.length && !added.length) break;
-        const csv = [columns, ...merged.concat(added.map(fit)).map(row => row.map(csvField).join(','))].join('\n') + '\n';
+        const csv = [columns, ...merged.concat(added.map(row => fit(row))).map(row => row.map(csvField).join(','))].join('\n') + '\n';
         if (csv === contents || writeAtomic(file, csv, contents)) break;
         if (attempt === 5) throw new Error('Ledger kept changing during the write: ' + file);
       }
