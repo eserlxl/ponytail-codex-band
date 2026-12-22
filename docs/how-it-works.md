@@ -16,4 +16,4 @@ Each session is written once, under its full ID, in the project named after the 
 
 ## What is written
 
-The CSV and HTML stay local. If the record has one, up to the first 100 characters of the first user message are written to the board as the task title. A subagent is titled by its task name (`Codex · spec_review`), and any other session without a message of its own by the last 8 characters of its ID (`Codex · 1a2b3c4d`). Existing Claude and Antigravity records are kept.
+The CSV and HTML stay local. If the record has one, up to the first 100 characters of the first user message are written to the board as the task title. A subagent is titled by its task name (`Codex · spec_review`), and any other session without a message of its own by the last 8 characters of its ID (`Codex · 1a2b3c4d`), after its kind if it is one of Codex's internal agents (`Codex · guardian 1a2b3c4d`). Existing Claude and Antigravity records are kept.
