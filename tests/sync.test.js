@@ -284,9 +284,11 @@ test('history import skips unreadable rollout entries and imports valid sessions
     { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 100, output_tokens: 20 } } } },
   ];
   fs.writeFileSync(path.join(sessions, `rollout-${id}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n');
-  // A session that never used a token, and two whose header lacks the folder or a readable start.
-  for (const [last, cwd, timestamp] of [['c', '/work/unused', '2026-01-01T00:00:00Z'], ['d', undefined, '2026-01-01T00:00:00Z'], ['e', '/work/demo', 'soon']])
-    fs.writeFileSync(path.join(sessions, `rollout-${id.slice(0, -1) + last}.jsonl`), JSON.stringify(
+  // A session that never used a token, and two whose header lacks the folder or a readable start. The archive is read first.
+  const archive = path.join(dir, 'archived_sessions');
+  fs.mkdirSync(archive);
+  for (const [last, cwd, timestamp, folder] of [['c', '/work/unused', '2026-01-01T00:00:00Z', sessions], ['d', undefined, '2026-01-01T00:00:00Z', archive], ['e', '/work/demo', 'soon', sessions]])
+    fs.writeFileSync(path.join(folder, `rollout-${id.slice(0, -1) + last}.jsonl`), JSON.stringify(
       { type: 'session_meta', payload: { id: id.slice(0, -1) + last, cwd, timestamp } }) + '\n');
 
   const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
@@ -297,8 +299,8 @@ test('history import skips unreadable rollout entries and imports valid sessions
   assert.equal(result.totalTasks, 1);
   const warnings = res.stderr.trim().split('\n');
   assert.equal(warnings.length, 4);
-  assert.match(warnings[0], /^skip .*rollout-00000000-0000-0000-0000-00000000000a\.jsonl: EISDIR/);
-  assert.match(warnings[1], /^skip .*rollout-00000000-0000-0000-0000-00000000000d\.jsonl: no session header$/);
+  assert.match(warnings[0], /^skip .*rollout-00000000-0000-0000-0000-00000000000d\.jsonl: no session header$/);
+  assert.match(warnings[1], /^skip .*rollout-00000000-0000-0000-0000-00000000000a\.jsonl: EISDIR/);
   assert.match(warnings[2], /^skip .*rollout-00000000-0000-0000-0000-00000000000e\.jsonl: no session header$/);
   assert.equal(warnings[3], 'skip codex-00000000-0000-0000-0000-00000000000c: no token usage of its own');
   assert.deepEqual(fs.readdirSync(dir).filter(name => name.endsWith('.csv')), ['demo.csv']);
@@ -311,17 +313,23 @@ test('history import keeps one row per session, with the highest count of an act
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
-  // The newer count sits in the active copy for one session and in the archived copy for the other,
-  // so neither directory order wins by accident.
+  // Tokens, turns, and whether the last turn's end is there. The fuller copy is the active one for one session and the archived
+  // one for the next, so neither directory order wins by accident. A turn can end without more tokens.
   const copies = [
-    ['00000000-0000-0000-0000-0000000000d1', 200, 100],
-    ['00000000-0000-0000-0000-0000000000d2', 100, 300],
+    ['00000000-0000-0000-0000-0000000000d1', [200, 1], [100, 2, true]],
+    ['00000000-0000-0000-0000-0000000000d2', [100, 2, true], [300, 1]],
+    ['00000000-0000-0000-0000-0000000000d3', [100, 2], [100, 1, true]],
+    ['00000000-0000-0000-0000-0000000000d4', [100, 1, true], [100, 2]],
+    ['00000000-0000-0000-0000-0000000000d5', [100, 1, true], [100, 1]],
+    ['00000000-0000-0000-0000-0000000000d6', [100, 1], [100, 1, true]],
   ];
   for (const [id, active, archived] of copies) {
-    for (const [sub, total] of [['sessions', active], ['archived_sessions', archived]]) {
+    for (const [sub, [total, turns, ended]] of [['sessions', active], ['archived_sessions', archived]]) {
       const records = [
         { type: 'session_meta', payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } },
+        ...Array.from({ length: turns }, (_, i) => ({ type: 'event_msg', payload: { type: 'task_started', turn_id: 't' + i } })),
         { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: total, output_tokens: 10 } } } },
+        ...(ended ? [{ type: 'event_msg', payload: { type: 'task_complete', turn_id: 't0', duration_ms: 60000 } }] : []),
       ];
       fs.mkdirSync(path.join(dir, sub), { recursive: true });
       fs.writeFileSync(path.join(dir, sub, `rollout-${id}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n');
@@ -331,12 +339,10 @@ test('history import keeps one row per session, with the highest count of an act
   const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
 
   assert.equal(res.status, 0, res.stderr);
-  assert.equal(JSON.parse(res.stdout).sessions, 2);
+  assert.equal(JSON.parse(res.stdout).sessions, 6);
   const rows = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8')).slice(1);
-  assert.deepEqual(rows.map(row => [row[0], row[7]]).sort(), [
-    ['codex-00000000-0000-0000-0000-0000000000d1', '200'],
-    ['codex-00000000-0000-0000-0000-0000000000d2', '300'],
-  ]);
+  assert.deepEqual(rows.map(row => [row[0].slice(-2), row[7], row[5], row[6]].join(' ')).sort(),
+    ['d1 200 1 0.0', 'd2 300 1 0.0', 'd3 100 2 0.0', 'd4 100 2 0.0', 'd5 100 1 1.0', 'd6 100 1 1.0']);
 });
 
 test('a session counts what its own rollout files add: after going back, in a fork, at the context limit, and when an older Codex began it', t => {

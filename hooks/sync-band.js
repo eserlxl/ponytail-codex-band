@@ -173,10 +173,9 @@ async function readRollout(file, endingTurn) {
     counters: part || (fork && !modern) ? undefined : counters };
 }
 
-/** The ledger row of one session: its files added up, each once, from the copy with the most tokens. */
+/** The ledger row of one session: its files added up, each once, from the fullest copy: most tokens, then turns, then ended turns. */
 function sessionRow(rollouts, names) {
-  const copies = new Map();
-  for (const r of rollouts) if (!(copies.get(r.part)?.total >= r.total)) copies.set(r.part, r);
+  const copies = new Map(rollouts.toSorted((a, b) => a.total - b.total || a.turns.size - b.turns.size || a.durations.size - b.durations.size).map(r => [r.part, r]));
   const files = [...copies.values()].sort((a, b) => a.started - b.started);
   const [{ id, meta, started, counters }] = files;
   // Codex begins the next file when the user goes back, before it holds a turn.
@@ -244,7 +243,8 @@ function sync(rows) {
 async function main(args) {
   if (args.length === 1 && args[0] === '--import') {
     const rollouts = [];
-    for (const file of rolloutFiles('rollout-*.jsonl')) {
+    // The archive first and the newest session last: what a hook records between our reading and our writing gets lost.
+    for (const file of rolloutFiles('rollout-*.jsonl').sort()) {
       try {
         const rollout = await readRollout(file);
         if (!rollout) throw new Error('no session header');
