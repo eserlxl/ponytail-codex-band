@@ -445,7 +445,7 @@ test('history import reads dated folders into the default ledger folder and writ
   const env = { ...process.env, HOME: home, USERPROFILE: home, TZ: 'Europe/Istanbul', PONYTAIL_PLUGIN_DIR: path.join(home, 'absent') };
   for (const name of ['CODEX_HOME', 'XDG_CONFIG_HOME', 'PONYTAIL_BAND_DIR']) delete env[name];
   const [modern, legacy] = ['d1', 'd2'].map(n => '00000000-0000-0000-0000-0000000000' + n);
-  const title = 'say "hi", a """b""" </script>';
+  const title = 'say "hi", a """b""" <b></script>';
   const usage = (total, output) => ({ total_tokens: total, input_tokens: total - output, output_tokens: output });
   const event = payload => ({ type: 'event_msg', payload });
   const count = (total, output) => event({ type: 'token_count', info: { total_token_usage: usage(total, output) } });

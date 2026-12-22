@@ -182,6 +182,10 @@ test('manifest versions stay in lockstep and scripts/bump-version.sh handles bum
       // A Changed heading with no list of its own, before another heading.
       [`# C\n\n## [Unreleased]\n\n### Changed\n\n### Fixed\n- Bug\n\n${old}`,
         `# C\n\n## [Unreleased]\n\n## [0.2.0] - DATE\n\n### Changed\n- A note\n\n### Fixed\n- Bug\n\n${old}`],
+      // A Changed heading that ends the file, and one with blank lines before its list.
+      ['# C\n\n## [Unreleased]\n\n### Changed\n', `# C\n\n## [Unreleased]\n\n${entry}`],
+      ...['-', '*'].map(mark => [`# C\n\n## [Unreleased]\n\n### Changed\n\n\n${mark} Old\n\n${old}`,
+        `# C\n\n## [Unreleased]\n\n${entry.replace('- A', '\n\n- A')}${mark} Old\n\n${old}`]),
     ]) {
       const fx = makeFixture({ pluginVersion: '0.1.4', pkgVersion: '0.1.4', changelog });
       const res = fx.run(['minor', '-m', 'A note']);
