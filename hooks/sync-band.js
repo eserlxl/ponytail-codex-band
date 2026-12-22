@@ -180,8 +180,10 @@ function sync(rows) {
         const merged = prior.map(row => {
           const next = pending.get(row[0]);
           pending.delete(row[0]);
-          // A smaller count never replaces a larger one, but up to 0.3.4 a fork's row included the tokens it inherited.
-          return next && next[7] + (next.inherited || 0) >= Number(row[7]) ? fit(next) : row;
+          // A smaller count never replaces a larger one, except in a fork's row from 0.3.4 or earlier: it includes the
+          // tokens the fork inherited. Those versions titled every fork by its ID.
+          const extra = row[3] === `Codex · ${row[0].slice(-8)}` ? next?.inherited || 0 : 0;
+          return next && next[7] + extra >= Number(row[7]) ? fit(next) : row;
         });
         const csv = [columns, ...merged.concat([...pending.values()].map(fit)).map(row => row.map(csvField).join(','))].join('\n') + '\n';
         if (csv === contents || writeAtomic(file, csv, contents)) break;
