@@ -68,13 +68,16 @@ test('SubagentStop and Interrupt record the session whose turn ended, with that 
   const turnEvent = (type, extra, timestamp) => ({ timestamp, type: 'event_msg', payload: { type, turn_id: 't1', ...extra } });
   const usage = (id, turn, total) => ({ type: 'token_usage_record', payload: { thread_id: id, turn_id: turn, thread_token_usage: { total_tokens: total, output_tokens: 20 } } });
   fs.mkdirSync(path.dirname(file(root)));
-  // The first turn never got an end, as when Codex is killed. The second began just under three minutes ago; Codex
-  // writes its end only after the hooks return.
+  const ago = minutes => new Date(Date.now() - minutes * 60000).toISOString();
+  // The first turn never got an end, as when Codex is killed. The second has worked for just under three minutes and waited an
+  // hour for an approval; Codex writes its end only after the hooks return.
   for (const id of [root, child]) append(id, [
     { type: 'session_meta', payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } },
     turnEvent('task_started', { turn_id: 't0' }, '2026-01-01T00:00:00Z'),
     usage(id, 't0', 50),
-    turnEvent('task_started', {}, new Date(Date.now() - 2.96 * 60000).toISOString()),
+    turnEvent('task_started', {}, ago(62.96)),
+    { timestamp: ago(62), type: 'response_item', payload: { type: 'function_call', name: 'exec_command' } },
+    { timestamp: ago(2), type: 'response_item', payload: { type: 'function_call_output' } },
     usage(id, 't1', 100),
   ]);
   const run = (args, input) => execFileSync(process.execPath, ['--no-warnings', script, ...args], { env, input, timeout: 5000 });
@@ -96,14 +99,14 @@ test('SubagentStop and Interrupt record the session whose turn ended, with that 
   assert.deepEqual(rows(), [['codex-' + child, '2', '3.0'], ['codex-' + root, '2', '3.0']]);
 
   // The time Codex records for the turn replaces the plugin's own.
-  append(child, [turnEvent('task_complete', { duration_ms: 60000 })]);
-  append(root, [turnEvent('turn_aborted', { duration_ms: 90000 })]);
+  append(child, [turnEvent('task_complete', { duration_ms: 60000 }, ago(0))]);
+  append(root, [turnEvent('turn_aborted', { duration_ms: 90000 }, ago(0))]);
   run(['--import']);
   assert.deepEqual(rows(), [['codex-' + child, '2', '1.0'], ['codex-' + root, '2', '1.5']]);
 
   // A turn interrupted before its first response has no usage record, but it counts. An interrupted review ends in this file
   // under a turn that never started in it; it has a row of its own.
-  append(root, [turnEvent('task_started', { turn_id: 't2' }, new Date(Date.now() - 2.96 * 60000).toISOString())]);
+  append(root, [turnEvent('task_started', { turn_id: 't2' }, ago(2.96))]);
   hook('Interrupt', { turn_id: 't2' });
   assert.deepEqual(rows()[1], ['codex-' + root, '3', '4.5']);
   append(root, [turnEvent('turn_aborted', { turn_id: 't2', duration_ms: 60000 }), turnEvent('turn_aborted', { turn_id: 'review', duration_ms: 60000 })]);
@@ -823,6 +826,7 @@ test('history import skips legacy forks, truncates user titles to 100 chars, and
   const forkId = '00000000-0000-0000-0000-000000000011';
   const titleId = '00000000-0000-0000-0000-000000000012';
   const durationId = '00000000-0000-0000-0000-000000000013';
+  const pausedId = '00000000-0000-0000-0000-000000000015';
   const meta = (id, extra = {}) => ({
     type: 'session_meta',
     payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z', ...extra },
@@ -857,24 +861,37 @@ test('history import skips legacy forks, truncates user titles to 100 chars, and
     { type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-2' } },
     { type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-2', duration_ms: 60000 } },
   ]);
+  // Turns of 3, 5, 20 and 10 minutes of work: with two hours until an approval, seven minutes until the answer to a question,
+  // a command that says nothing for 18 minutes, and a night in which the computer slept and Codex's clock stood still.
+  const at = (minute, payload, type = 'response_item') => ({ timestamp: new Date(Date.UTC(2026, 0, 1) + minute * 60000).toISOString(), type, payload });
+  const turn = (turn_id, minute, call, answer, end, measured) => [
+    at(minute, { type: 'task_started', turn_id }, 'event_msg'),
+    at(minute + 1, { type: 'function_call', name: call, call_id: turn_id }),
+    at(minute + 1, { type: 'function_call_output', call_id: 'of another call' }),
+    at(minute + answer, { type: 'function_call_output', call_id: turn_id }),
+    at(minute + end, { type: 'task_complete', turn_id, duration_ms: measured * 60000 }, 'event_msg'),
+  ];
+  writeRollout(pausedId, [meta(pausedId), tokenCount, ...turn('approval', 0, 'exec_command', 121, 123, 123), ...turn('question', 200, 'request_user_input', 8, 12, 12),
+    ...turn('silent', 300, 'exec_command', 19, 20, 20), ...turn('asleep', 400, 'exec_command', 481, 490, 10)]);
 
   const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
 
   assert.equal(res.status, 0);
   const result = JSON.parse(res.stdout);
-  assert.equal(result.sessions, 2);
-  assert.equal(result.totalTasks, 2);
+  assert.equal(result.sessions, 3);
+  assert.equal(result.totalTasks, 3);
   const [header, ...rows] = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'));
   assert.equal(header.join(','), CSV_HEADER);
-  assert.equal(rows.length, 2);
+  assert.equal(rows.length, 3);
   const byKey = new Map(rows.map(row => [row[0], row]));
-  assert.deepEqual([...byKey.keys()].sort(), [`codex-${titleId}`, `codex-${durationId}`]);
+  assert.deepEqual([...byKey.keys()].sort(), [`codex-${titleId}`, `codex-${durationId}`, `codex-${pausedId}`]);
   assert.equal(byKey.get(`codex-${titleId}`)[3], 'a'.repeat(99) + '\u{1F600}');
   // A session without turn records still gets numbers: Ponytail 5.4.0's board drops empty ones.
   assert.deepEqual(byKey.get(`codex-${titleId}`).slice(5, 7), ['0', '0.0']);
   const durationRow = byKey.get(`codex-${durationId}`);
   assert.equal(durationRow[5], '2');
   assert.equal(durationRow[6], '3.0');
+  assert.deepEqual(byKey.get(`codex-${pausedId}`).slice(5, 7), ['4', '38.0']);
 });
 
 test('history import titles a session by its own prompt, a subagent by its task, and anything else by its ID', t => {

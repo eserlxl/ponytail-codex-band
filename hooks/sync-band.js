@@ -94,6 +94,9 @@ async function* readLines(file) {
   yield rest;
 }
 
+// A longer pause inside a turn is no work, as in Ponytail's import and in ponytail-agy-band.
+const IDLE_MS = 30 * 60 * 1000;
+
 /** What one rollout file adds to its session. `endingTurn` is the turn whose hook is running, if any. */
 async function readRollout(file, endingTurn) {
   const [, id, part = ''] = path.basename(file).match(rolloutName) || [];
@@ -108,11 +111,22 @@ async function readRollout(file, endingTurn) {
   let count = { ...offset };
   // Every total that the file's counter had.
   const counters = new Set();
+  // The turn that runs at this place of the file, and its time without work: Codex's own measure of a turn includes the wait
+  // for the answer to a question and for an approval. The file does not name the second one; only a long pause shows it.
+  let running, begun, last, idle, question;
+  const pass = now => {
+    if (question || now - last > IDLE_MS) idle += now - last;
+    last = now;
+  };
+  const worked = () => Math.max(0, last - begun - idle);
   for await (const line of readLines(file)) {
     let record;
     try { record = JSON.parse(line); } catch { continue; }
     const p = record?.payload;
     if (!p) continue;
+    pass(Date.parse(record.timestamp));
+    if (p.type === 'function_call' && p.name === 'request_user_input') question = p.call_id;
+    if (p.type === 'function_call_output' && p.call_id === question) question = undefined;
     if (record.type === 'session_meta') {
       // A file that opens with a copy of another session's records holds that session's header too.
       if (p.id !== id) { fork = copied = true; continue; }
@@ -145,19 +159,21 @@ async function readRollout(file, endingTurn) {
     }
     if (p.type === 'task_started' && p.turn_id) {
       legacyTurns.add(p.turn_id);
-      // Codex records a turn's duration only after its hooks return, so the ending turn is timed from its start.
-      if (p.turn_id === endingTurn) {
-        turns.add(endingTurn);
-        durations.set(endingTurn, Math.max(0, Date.now() - Date.parse(record.timestamp)) || 0);
-      }
+      if (p.turn_id === endingTurn) turns.add(endingTurn);
+      [running, begun, idle, question] = [p.turn_id, last, 0];
     }
     // A turn interrupted before its first response has no usage record. Not counted: a review's, whose start is not in this
     // file, and a copied one, which began before this session or, cut off to start a subagent, has no duration.
     if (p.type === 'turn_aborted' && legacyTurns.has(p.turn_id) &&
       (!copied || (p.duration_ms >= 0 && p.started_at >= Math.floor(started / 1000)))) turns.add(p.turn_id);
     if ((p.type === 'task_complete' || p.type === 'turn_aborted') && p.duration_ms > 0)
-      durations.set(p.turn_id, p.duration_ms);
+      durations.set(p.turn_id, idle ? Math.min(p.duration_ms, worked()) : p.duration_ms);
     if (!title) title = eventTitle(p);
+  }
+  // Codex records a turn's duration only after its hooks return, so the ending turn is timed from its start.
+  if (running && running === endingTurn) {
+    pass(Date.now());
+    durations.set(running, worked() || 0);
   }
   if (!meta?.cwd || !Number.isFinite(started)) return;
   // The token_count events of a fork, or of a file begun by going back, start with what another file holds.
