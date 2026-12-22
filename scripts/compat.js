@@ -68,7 +68,7 @@ async function checkInstall(name, dir) {
   const header = ponytailHeader(dir);
   const old = header === CSV_HEADER; // 5.4.0 added a column, and the files that the last two checks need.
   if (!header || (header !== CSV_HEADER && !header.startsWith(CSV_HEADER + ','))) {
-    report(name, 'ledger header', false, `Ponytail writes "${header}", ours is "${CSV_HEADER}"`);
+    return report(name, 'ledger header', false, `Ponytail writes "${header}", ours is "${CSV_HEADER}"`);
   } else {
     await withTemp(async tmp => {
       const ledgerDir = path.join(tmp, 'band');
@@ -83,10 +83,11 @@ async function checkInstall(name, dir) {
       else fs.writeFileSync(file, header + '\n' + line + '\n');
 
       const id = '00000000-0000-4000-8000-00000000c0de';
+      const child = '00000000-0000-4000-8000-00000000c0da';
       const sessions = path.join(tmp, 'sessions');
       fs.mkdirSync(sessions);
-      fs.writeFileSync(path.join(sessions, `rollout-${id}.jsonl`), [
-        { type: 'session_meta', payload: { id, cwd: '/work/compat', timestamp: '2026-01-01T00:00:00Z' } },
+      for (const [own, parent] of [[id], [child, id]]) fs.writeFileSync(path.join(sessions, `rollout-${own}.jsonl`), [
+        { type: 'session_meta', payload: { id: own, parent_thread_id: parent, cwd: '/work/compat', timestamp: '2026-01-01T00:00:00Z' } },
         { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 100, output_tokens: 10 } } } },
       ].map(r => JSON.stringify(r)).join('\n') + '\n');
       const env = { ...process.env, CODEX_HOME: tmp, PONYTAIL_BAND_DIR: ledgerDir, PONYTAIL_PLUGIN_DIR: dir };
@@ -100,22 +101,21 @@ async function checkInstall(name, dir) {
       const ok = kept && keys.includes('compat-claude') && keys.includes(`codex-${id}`);
       report(name, 'ledger header and rows', ok, ok ? '' : board ? `header kept: ${kept}, rows on Ponytail's board: ${keys.join(' ') || 'none'}` : 'board template unavailable to read the rows');
 
-      // The board lists our session under its project, and Ponytail's own scan keeps the index entry that puts it there.
+      // The board lists our session and its subagent under their project, and Ponytail's own scan keeps the entry that puts them there.
       if (old && !fs.existsSync(threadsJs)) return console.log(`SKIP ${name} board index: no hooks/band/threads.js (Ponytail before 5.4.0)`);
       const data = /id="board-data">([^]*?)<\/script>/.exec(fs.readFileSync(out.boardFile, 'utf8'));
       const tasks = data ? JSON.parse(data[1]).tasks : [];
       (await import(pathToFileURL(path.join(dir, 'hooks', 'band', 'navigation.mjs')))).navigation(tasks);
-      const listed = tasks.find(t => t.key === `codex-${id}`)?.root?.project;
+      const [listed, childListed] = [id, child].map(own => tasks.find(t => t.key === `codex-${own}`)?.root?.project);
       await require(threadsJs).indexThreads(ledgerDir, path.join(tmp, 'projects'));
       const { gone, [`codex-${id}`]: entry } = JSON.parse(fs.readFileSync(index, 'utf8'));
-      report(name, 'board index', listed === 'compat' && entry?.kind === 'chat' && !gone,
-        `session listed under ${listed}, its entry after Ponytail's scan: ${entry?.kind}` + (gone ? '; the scan left board-threads.json as it was' : ''));
+      report(name, 'board index', listed === 'compat' && childListed === 'compat' && entry?.kind === 'chat' && !gone,
+        `session listed under ${listed}, its subagent under ${childListed}, its entry after Ponytail's scan: ${entry?.kind}` + (gone ? '; the scan left board-threads.json as it was' : ''));
     });
   }
 
   // c) Ponytail's writer and ours, two processes each, on one ledger: no row lost, no temp file left.
   if (old && !fs.existsSync(ledgerJs)) return console.log(`SKIP ${name} lock interop: no hooks/band/ledger.js (Ponytail before 5.4.0)`);
-  if (!header) return;
   await withTemp(tmp => {
     const env = { ...process.env, PONYTAIL_BAND_DIR: tmp, PONYTAIL_PLUGIN_DIR: dir, PONYTAIL_LOCK_TIMEOUT_MS: '' };
     // Writers without a common lock lose a row only now and then. So all four start while this process has the lock, and none
@@ -163,6 +163,8 @@ async function checkCodex() {
       const call = (tool, args) => ({ type: 'function_call', call_id: tool, name: tool, arguments: JSON.stringify(args),
         namespace: tools.find(group => group.tools?.some(t => t.name === tool))?.name });
       const child = JSON.stringify(input.filter(item => item.type !== 'function_call')).includes('CHILD-PROMPT');
+      // The ledger rounds to 0.1 minutes, so a turn of less than 3 seconds would show none.
+      if (child) await new Promise(resolve => setTimeout(resolve, 3500));
       const calls = child ? [] : [call('spawn_agent', { task_name: 'compat_child', message: 'CHILD-PROMPT' }), call('wait_agent', {})];
       const item = calls[input.filter(i => i.type === 'function_call_output').length] ||
         { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'done' }] };
@@ -195,9 +197,10 @@ multi_agent_v2 = true
     }
     server.close();
     const file = path.join(ledgerDir, 'compat.csv');
-    const expected = 'Codex · compat_child 1 41 9 Codex · gpt 5.2, ROOT-PROMPT 1 300 60 Codex · gpt 5.2';
+    const expected = 'Codex · compat_child 1 timed 41 9 Codex · gpt 5.2, ROOT-PROMPT 1 timed 300 60 Codex · gpt 5.2';
+    const show = row => [row[3], row[5], row[6] > 0 ? 'timed' : 'untimed', row[7], row[8], row[15]].join(' ');
     const check = what => {
-      const rows = fs.existsSync(file) ? parseCsvLocal(fs.readFileSync(file, 'utf8')).slice(1).map(row => [3, 5, 7, 8, 15].map(i => row[i]).join(' ')).sort().join(', ') : 'none';
+      const rows = fs.existsSync(file) ? parseCsvLocal(fs.readFileSync(file, 'utf8')).slice(1).map(show).sort().join(', ') : 'none';
       report(name, what, rows === expected, rows === expected ? '' : `rows ${rows}; expected ${expected}\n${said.trim()}`);
     };
     check('hooks');

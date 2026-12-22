@@ -7,7 +7,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 ### Added
 - Codex sessions appear under their projects on Ponytail 5.4.0's board, with each subagent under the session that started it. Before, all of them were under "Unassigned", so "All projects" and the project pages left them out. The plugin adds an entry for each Codex session to Ponytail's `board-threads.json`, if that file exists. Run `--import` once to nest earlier subagents.
 - Ponytail is also found when `CLAUDE_CONFIG_DIR` moves Claude Code's folder.
-- `npm run compat` checks that the board lists a Codex session under its project, and that Ponytail's own scan still uses `board-threads.json` and keeps the entry.
+- `npm run compat` checks that the board lists a Codex session and its subagent under their project, and that Ponytail's own scan still uses `board-threads.json` and keeps the entry.
 - `npm run compat` also checks the installed Codex: one prompt with a subagent, answered by the check itself in a temporary home without your login, must reach the ledger through the hooks and through `--import`.
 
 ### Changed

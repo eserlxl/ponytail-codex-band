@@ -11,7 +11,7 @@ const { CSV_HEADER } = require('../hooks/board');
 const compat = path.resolve(__dirname, '../scripts/compat.js');
 
 // A minimal Ponytail install: a board that reads keys from the first column, and no ledger.js or threads.js by default.
-function fakePonytail(dir, header, { board, threads, ledger, navigation = 'for (const t of tasks) if (t.kind === "chat") t.root = t;' } = {}) {
+function fakePonytail(dir, header, { board, threads, ledger, navigation = 'for (const t of tasks) t.root = t.kind === "chat" ? t : tasks.find(p => p.key === t.parent);' } = {}) {
   const band = path.join(dir, 'hooks', 'band');
   fs.mkdirSync(band, { recursive: true });
   fs.writeFileSync(path.join(band, 'logo.ts'), `export const LOGO = 'L'\n`);
@@ -66,15 +66,15 @@ test('compat fails with what the installed Codex said when no row is written', a
   assert.match(res.stdout, /^FAIL codex-cli 9\.9\.9 import: rows none; expected /m);
 
   // Right rows from the hooks do not make up for an import that finds none, and wrong rows fail. No folder of the caller reaches Codex.
-  await Promise.all([300, 299].map(async tokens => {
+  await Promise.all([['0.1', 300], ['0.1', 299], ['0.0', 300]].map(async ([minutes, tokens], i) => {
     const { status, stdout } = await runCompat(t, CSV_HEADER, { codex: `#!/bin/sh
 [ "$1" = --version ] && echo codex && exit
 [ "\${CODEX_HOME%/*}" = "$HOME" ] && [ "\${PONYTAIL_BAND_DIR%/*}" = "$HOME" ] && [ -z "$CODEX_SQLITE_HOME" ] || exit
 /bin/mkdir -p "$PONYTAIL_BAND_DIR"
-printf '%s\\n' key ',,,Codex · compat_child,,1,0.1,41,9,,,,,,,Codex · gpt 5.2' ',,,ROOT-PROMPT,,1,0.1,${tokens},60,,,,,,,Codex · gpt 5.2' > "$PONYTAIL_BAND_DIR/compat.csv"
+printf '%s\\n' key ',,,Codex · compat_child,,1,0.1,41,9,,,,,,,Codex · gpt 5.2' ',,,ROOT-PROMPT,,1,${minutes},${tokens},60,,,,,,,Codex · gpt 5.2' > "$PONYTAIL_BAND_DIR/compat.csv"
 ` });
     assert.equal(status, 1);
-    assert.match(stdout, tokens === 300 ? /^PASS codex hooks$/m : /^FAIL codex hooks: rows /m);
+    assert.match(stdout, i ? /^FAIL codex hooks: rows /m : /^PASS codex hooks$/m);
     assert.match(stdout, /^FAIL codex import: rows none; expected /m);
   }));
 });
@@ -99,16 +99,19 @@ export function boardHtml(tasks: { key: string }[], now: number, metadata: strin
   const threads = `const fs = require('fs'), file = dir + '/board-threads.json', { gone, ...index } = JSON.parse(fs.readFileSync(file)); fs.writeFileSync(file, JSON.stringify(index));`;
   const kept = await runCompat(t, extended, { board, threads, ledger: '' });
   assert.equal(kept.status, 0, kept.stdout + kept.stderr);
-  assert.match(kept.stdout, /^PASS .* board index: session listed under compat, its entry after Ponytail's scan: chat$/m);
+  assert.match(kept.stdout, /^PASS .* board index: session listed under compat, its subagent under compat, its entry after Ponytail's scan: chat$/m);
   assert.doesNotMatch(kept.stdout, /^SKIP/m);
 
   for (const [files, expected] of [
-    [{ threads: `require('fs').writeFileSync(dir + '/board-threads.json', '{}')` }, /^FAIL .* board index: session listed under compat, its entry after Ponytail's scan: undefined$/m],
+    [{ threads: `require('fs').writeFileSync(dir + '/board-threads.json', '{}')` }, /^FAIL .* board index: session listed under compat, its subagent under compat, its entry after Ponytail's scan: undefined$/m],
     // Ponytail keeps its index in another file.
-    [{ threads: '' }, /^FAIL .* board index: session listed under compat, its entry after Ponytail's scan: chat; the scan left board-threads\.json as it was$/m],
+    [{ threads: '' }, /^FAIL .* board index: session listed under compat, its subagent under compat, its entry after Ponytail's scan: chat; the scan left board-threads\.json as it was$/m],
     // Ponytail's own rule files the session under no project, or under another one.
-    [{ navigation: '' }, /^FAIL .* board index: session listed under undefined, its entry after Ponytail's scan: chat$/m],
+    [{ navigation: '' }, /^FAIL .* board index: session listed under undefined, its subagent under undefined, its entry after Ponytail's scan: chat$/m],
     [{ navigation: 'for (const t of tasks) t.root = { project: "other" };' }, /^FAIL .* board index: session listed under other, /m],
+    // It looks for the parent of a subagent in another field.
+    [{ navigation: 'for (const t of tasks) t.root = t.kind === "chat" ? t : tasks.find(p => p.key === t.owner);' },
+      /^FAIL .* board index: session listed under compat, its subagent under undefined, its entry after Ponytail's scan: chat$/m],
     // A file that 5.4.0 has is gone.
     [{ threads: undefined }, /^FAIL .* checks stopped: Cannot find module .*threads\.js/m],
     [{ ledger: undefined }, /^FAIL .* lock interop: exits 1,1,0,0, .*Cannot find module/m],
@@ -133,6 +136,7 @@ test('compat fails a Ponytail header that does not extend ours', async t => {
   const res = await runCompat(t, 'key,other');
   assert.equal(res.status, 1);
   assert.match(res.stdout, /^FAIL .* ledger header: Ponytail writes "key,other"/m);
+  assert.doesNotMatch(res.stdout, /lock interop/); // Our writer refuses that header, which says nothing about the lock.
 });
 
 test('compat reports a check that throws and a newest install without its board, and goes on with the next install', t => {
@@ -166,14 +170,14 @@ export function boardHtml(): string { throw new Error('render broke') }
   assert.match(res.stdout, /^FAIL .* board template loads: render broke$/m);
   assert.match(res.stdout, /^FAIL .* ledger header and rows: header kept: true, rows on Ponytail's board: none$/m);
 
-  for (const [hidden, shown] of [['codex-', 'compat-claude'], ['compat-', 'codex-00000000-0000-4000-8000-00000000c0de']]) {
+  for (const [hidden, shown] of [['codex-', /on Ponytail's board: compat-claude$/m], ['compat-', /on Ponytail's board: codex-\S+ codex-\S+$/m]]) {
     const partial = await runCompat(t, CSV_HEADER, { board: `export function tasksFrom(text: string) {
   return text.trim().split('\\n').slice(1).filter(l => !l.startsWith('${hidden}')).map(l => ({ key: l.split(',')[0] }))
 }
 export function boardHtml(): string { return '' }
 ` });
     assert.equal(partial.status, 1, hidden);
-    assert.ok(partial.stdout.includes(`rows on Ponytail's board: ${shown}\n`), partial.stdout);
+    assert.match(partial.stdout, shown);
   }
 });
 
