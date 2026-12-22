@@ -733,7 +733,7 @@ test('history import titles a session by its own prompt, a subagent by its task,
   const simpleId = '00000000-0000-0000-0000-000000000021';
   const multiId = '00000000-0000-0000-0000-000000000022';
   const forkId = '00000000-0000-0000-0000-000000000023';
-  const [ideId, laterForkId, spawnedId, guardianId] = [4, 5, 6, 7].map(n => '00000000-0000-0000-0000-00000000002' + n);
+  const [ideId, laterForkId, spawnedId, guardianId, reviewId] = [4, 5, 6, 7, 8].map(n => '00000000-0000-0000-0000-00000000002' + n);
   const meta = (id, extra = {}) => ({
     type: 'session_meta',
     payload: { id, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z', ...extra },
@@ -784,7 +784,7 @@ test('history import titles a session by its own prompt, a subagent by its task,
     usage(laterForkId),
     userMessage('msg-5', [{ type: 'text', text: 'Try another way' }]),
   ]);
-  // A subagent that inherits its parent's messages, and an internal agent.
+  // A subagent that inherits its parent's messages, and two agents of Codex: one reads what Codex wrote for it, one the user's request.
   writeRollout(spawnedId, [
     meta(spawnedId, { forked_from_id: simpleId, agent_path: '/root/api/spec_review', source: { subagent: { thread_spawn: { depth: 1 } } } }),
     meta(simpleId),
@@ -793,14 +793,15 @@ test('history import titles a session by its own prompt, a subagent by its task,
     usage(spawnedId),
     userMessage('msg-1', [{ type: 'text', text: 'Fix the parser' }]),
   ]);
-  writeRollout(guardianId, [meta(guardianId, { source: { subagent: { other: 'guardian' } } }), usage(guardianId)]);
+  writeRollout(guardianId, [meta(guardianId, { source: { subagent: { other: 'guardian' } } }), usage(guardianId), userMessage('msg-6', [{ type: 'text', text: 'Assess this action' }])]);
+  writeRollout(reviewId, [meta(reviewId, { source: { subagent: 'review' } }), usage(reviewId), userMessage('msg-7', [{ type: 'text', text: 'Review the parser' }])]);
 
   const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
 
   assert.equal(res.status, 0);
   const result = JSON.parse(res.stdout);
-  assert.equal(result.sessions, 7);
-  assert.equal(result.totalTasks, 7);
+  assert.equal(result.sessions, 8);
+  assert.equal(result.totalTasks, 8);
   const [header, ...rows] = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8'));
   const nameCol = header.indexOf('name');
   assert.equal(nameCol, 3);
@@ -813,6 +814,7 @@ test('history import titles a session by its own prompt, a subagent by its task,
   assert.equal(byKey.get(`codex-${spawnedId}`)[nameCol], 'Codex · api/spec_review');
   assert.deepEqual(byKey.get(`codex-${spawnedId}`).slice(5, 9), ['1', '0.0', '120', '30']);
   assert.equal(byKey.get(`codex-${guardianId}`)[nameCol], 'Codex · guardian 00000027');
+  assert.equal(byKey.get(`codex-${reviewId}`)[nameCol], 'Review the parser');
 });
 
 test('writeAtomic keeps the permissions of the file it replaces', t => {

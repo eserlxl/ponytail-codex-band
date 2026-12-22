@@ -138,8 +138,10 @@ async function readRollout(file, endingTurn) {
   // The token_count events of a fork, or of a file begun by going back, start with what another file holds.
   const usage = modern || (!fork && !meta?.history_base && legacy.total_tokens && legacy);
   if (!usage || !meta?.cwd || !Number.isFinite(started)) return;
-  // Without a history_base a fork's file opens with the messages of the session it came from.
-  return { id, part, meta, started, model, title: (!fork || meta.history_base) && title, turns: modern ? turns : legacyTurns, durations,
+  // Without a history_base a fork's file opens with the messages of the session it came from, and the message of an approval
+  // review ("guardian") is an instruction that Codex wrote.
+  const ownTitle = (!fork || meta.history_base) && !meta.source?.subagent?.other && title;
+  return { id, part, meta, started, model, title: ownTitle, turns: modern ? turns : legacyTurns, durations,
     total: usage.total_tokens + offset.total_tokens, output: usage.output_tokens + offset.output_tokens,
     inherited: fork && !part ? -offset.total_tokens : 0 };
 }
