@@ -242,17 +242,26 @@ function sync(rows) {
 
 async function main(args) {
   if (args.length === 1 && args[0] === '--import') {
-    const rollouts = [];
-    // The archive first and the newest session last: what a hook records between our reading and our writing gets lost.
-    for (const file of rolloutFiles('rollout-*.jsonl').sort()) {
+    const rollouts = [], gone = new Map();
+    const read = async file => {
       try {
         const rollout = await readRollout(file);
         if (!rollout) throw new Error('no session header');
         rollouts.push(rollout);
       } catch (error) {
-        console.error(`skip ${file}: ${error.message}`);
+        const line = `skip ${file}: ${error.message}`;
+        if (error.code === 'ENOENT') gone.set(path.basename(file), line);
+        else console.error(line);
       }
+    };
+    // The archive first and the newest session last: what a hook records between our reading and our writing gets lost.
+    for (const file of rolloutFiles('rollout-*.jsonl').sort()) await read(file);
+    // Codex moves the file of a session that is archived or brought back, so look once more for those that are gone.
+    if (gone.size) for (const file of rolloutFiles('rollout-*.jsonl').filter(f => gone.has(path.basename(f)))) {
+      gone.delete(path.basename(file));
+      await read(file);
     }
+    for (const line of gone.values()) console.error(line);
     const names = givenNames();
     const rows = [...Map.groupBy(rollouts, rollout => rollout.id).values()].map(files => sessionRow(files, names));
     for (const row of rows) if (!row[7]) console.error(`skip ${row[0]}: no token usage recorded as its own`);

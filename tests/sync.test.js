@@ -309,6 +309,37 @@ test('history import skips unreadable rollout entries and imports valid sessions
   assert.equal(rows[1][0], 'codex-' + id);
 });
 
+test('history import follows a session file that is archived or brought back while it reads', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const place = (folder, last) => path.join(dir, folder, `rollout-00000000-0000-0000-0000-0000000000${last}.jsonl`);
+  // In the order of the import. There are older copies of the last one, read before and after it.
+  for (const [folder, last, total] of [['archived_sessions', 'a1', 100], ['archived_sessions', 'a2', 200], ['archived_sessions', 'a3', 70], ['sessions', 'a3', 300], ['sessions/z', 'a3', 70]]) {
+    const records = [
+      { type: 'session_meta', payload: { id: '00000000-0000-0000-0000-0000000000' + last, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z' } },
+      { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: total, output_tokens: 10 } } } },
+    ];
+    fs.mkdirSync(path.join(dir, folder), { recursive: true });
+    fs.writeFileSync(place(folder, last), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+  }
+  fs.mkdirSync(place('sessions', 'a1')); // A copy that cannot be read, beside one that can.
+  fs.symlinkSync('gone', place('sessions', 'a4'));
+  // One comes back while the import opens its first file; the fifth is archived just before its turn, over the copy read already.
+  const moves = { 1: [place('archived_sessions', 'a2'), place('sessions', 'a2')], 5: [place('sessions', 'a3'), place('archived_sessions', 'a3')] };
+  const shim = path.join(dir, 'shim.js');
+  fs.writeFileSync(shim, `const fs = require('fs'), { createReadStream } = fs, moves = ${JSON.stringify(moves)};
+let count = 0;
+fs.createReadStream = (...args) => { if (moves[++count]) fs.renameSync(...moves[count]); return createReadStream(...args); };\n`);
+  const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent'), NODE_OPTIONS: `--require "${shim}"` };
+
+  const res = spawnSync(process.execPath, ['--no-warnings', script, '--import'], { env, timeout: 5000, encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  const rows = parseCsvLocal(fs.readFileSync(path.join(dir, 'demo.csv'), 'utf8')).slice(1);
+  assert.deepEqual(rows.map(row => row[7]).sort(), ['100', '200', '300']);
+  assert.match(res.stderr, /^skip .*sessions.*a1\.jsonl: EISDIR.*\nskip .*a4\.jsonl: ENOENT.*\n$/);
+});
+
 test('history import keeps one row per session, with the highest count of an active and archived copy', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
