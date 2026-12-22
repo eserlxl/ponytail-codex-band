@@ -172,9 +172,9 @@ function parseCsvLocal(text) {
   let row = [];
   let field = '';
   let quoted = false;
-  // Ponytail's rule: only LF and CRLF end a record, since old writers left bare carriage returns in titles. A text without
-  // any LF has carriage returns as its line ends.
-  const crOnly = !text.includes('\n');
+  // Ponytail's rule: only LF and CRLF end a record, since old writers left bare carriage returns in titles. Unless the header
+  // itself ends with a bare one: then all lines do.
+  const crOnly = /^[^\r\n]*\r(?!\n)/.test(text);
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quoted) {

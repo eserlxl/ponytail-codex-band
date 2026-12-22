@@ -37,8 +37,9 @@ test('Stop and history import share idempotent session rows and preserve foreign
   fs.writeFileSync(ledger, CSV_HEADER + '\n' + foreign.join(',').replace('older, task','"older, task"').replace('two\nlines','"two\nlines"') + '\n' + old.join(',') + '\r\n');
   run([], JSON.stringify({ hook_event_name: 'Stop', session_id: id, transcript_path: file }));
   assert.equal(parseCsvLocal(fs.readFileSync(ledger,'utf8')).length, 4);
-  // Without any line feed, as some spreadsheets save it, the carriage return is the line end.
-  assert.deepEqual(parseCsvLocal('key,name\r"a\rb",c\r'), [['key', 'name'], ['a\rb', 'c']]);
+  assert.deepEqual(parseCsvLocal('key,name\r\na\rb,c\r\n'), [['key', 'name'], ['a\rb', 'c']]);
+  // Some spreadsheets end every line with a carriage return alone. A line feed is then a line break in a cell, or ends a row added later.
+  assert.deepEqual(parseCsvLocal('key,name\r"a\rb","c\nd"\re,f\n'), [['key', 'name'], ['a\rb', 'c\nd'], ['e', 'f']]);
   const result = JSON.parse(run(['--import']));
   assert.equal(result.totalTasks, 4);
   assert.equal(result.sessions, 2);
