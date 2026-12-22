@@ -20,6 +20,14 @@ if (process.argv[2] === '--worker') {
   const [, , , who, ledgerDir, ponytailDir, header] = process.argv;
   const file = path.join(ledgerDir, 'compat.csv');
   const width = header.split(',').length;
+  // A writer that waits for the lock without taking it loses a row only now and then: look who has it when a new ledger is put in place.
+  const { renameSync } = fs;
+  fs.renameSync = (from, to) => {
+    let holder;
+    try { holder = parseInt(fs.readFileSync(path.join(ledgerDir, '.agy-band.lock'), 'utf8'), 10); } catch {}
+    if (path.basename(to) === 'compat.csv' && holder !== process.pid) throw new Error('wrote without holding .agy-band.lock');
+    renameSync(from, to);
+  };
   for (let i = 0; i < STRESS_ROWS; i++) {
     const key = `${who}-${process.pid}-${i}`;
     const fields = [key, '2026-01-01 00:00', 'compat', key, '', '1', '1.0', '10', '1'];

@@ -192,6 +192,12 @@ test('compat fails a Ponytail whose writer loses, repeats or leaves something be
       /^FAIL .* lock interop: exits 3,3,0,0, 80\/80 rows, 80 unique, temp files 0; Error: late$/m],
     [`if (${own}) return fs.appendFileSync(file, (fs.existsSync(file) ? '' : header + '\\n') + row + '\\n');`,
       /^FAIL .* lock interop: exits .*; a writer did not wait for \.agy-band\.lock$/m],
+    // It waits for the lock, but does not take it.
+    [`if (${own}) {
+    withLedgerLock(require('path').dirname(file), () => {});
+    fs.writeFileSync(file + '.new', header + '\\n' + row + '\\n');
+    return fs.renameSync(file + '.new', file);
+  }`, /^FAIL .* lock interop: exits 1,1,0,0, 40\/80 rows, 40 unique, temp files 0; Error: wrote without holding \.agy-band\.lock$/m],
   ];
   await Promise.all(cases.map(async ([ledger, expected], i) => {
     const res = await runCompat(t, CSV_HEADER, { ledger });
