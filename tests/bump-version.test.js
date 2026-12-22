@@ -72,6 +72,7 @@ test('manifest versions stay in lockstep and scripts/bump-version.sh handles bum
         spawnSync(scriptPath, args, {
           cwd: dir,
           encoding: 'utf8',
+          detached: true, // Its own process group, so that a test can send it a Ctrl-C.
           env: { ...process.env, ...extraEnv },
           timeout: 15000,
         }),
@@ -295,16 +296,43 @@ fs.renameSync = (source, destination) => {
     assert.equal(git('log', '-1', '--format=%s'), 'Release 0.1.1');
     assert.deepEqual(git('show', '--name-only', '--format=', 'HEAD').split('\n').sort(),
       ['.codex-plugin/plugin.json', 'CHANGELOG.md', 'package.json']);
+    assert.match(tagRes.stdout, /git push --atomic origin HEAD v0\.1\.1/);
     assert.equal(git('cat-file', '-t', 'v0.1.1'), 'tag');
     assert.equal(git('rev-parse', 'v0.1.1^{commit}'), git('rev-parse', 'HEAD'));
     assert.equal(git('status', '--porcelain'), '');
 
+    // A commit that fails, or a Ctrl-C while git waits, leaves everything as it was, the user's own edits included.
+    fs.appendFileSync(path.join(tagFx.dir, 'CHANGELOG.md'), 'An edit of the user\n');
+    const state = () => ({ files: tagFx.readState(), status: git('status', '--porcelain'), head: git('rev-parse', 'HEAD'), tags: git('tag', '-l') });
+    const before = state();
+    const hook = path.join(tagFx.dir, '.git', 'hooks', 'pre-commit');
+    fs.mkdirSync(path.dirname(hook), { recursive: true });
+    for (const command of ['exit 1', 'kill -INT 0']) {
+      fs.writeFileSync(hook, `#!/bin/sh\n${command}\n`, { mode: 0o755 });
+      const failed = tagFx.run(['patch', '--tag'], { ...gitEnv, ALLOW_DIRTY: '1' });
+      assert.equal(failed.status, 1, command);
+      assert.match(failed.stderr, /git commit failed\); restored all modified files/);
+      assert.deepEqual(state(), before, command);
+    }
+    fs.rmSync(hook);
+
     git('tag', '-a', '-m', 'taken', 'v0.1.2');
-    const beforeTaken = tagFx.readState();
-    const takenRes = tagFx.run(['patch', '--tag'], gitEnv);
-    assert.equal(takenRes.status, 1);
-    assert.match(takenRes.stderr, /tag v0\.1\.2 already exists/);
-    assert.equal(tagFx.readState().pluginRaw, beforeTaken.pluginRaw);
+    for (const args of [['patch', '--tag'], ['patch', '--tag', '--dry-run']]) {
+      const taken = tagFx.run(args, { ...gitEnv, ALLOW_DIRTY: '1' });
+      assert.equal(taken.status, 1, args.join(' '));
+      assert.match(taken.stderr, /tag v0\.1\.2 already exists/);
+    }
+    assert.deepEqual(state().files, before.files);
+    git('tag', '-d', 'v0.1.2');
+
+    // The release is committed but the tag cannot be signed: say how to finish it.
+    git('config', 'tag.gpgSign', 'true');
+    git('config', 'gpg.program', 'false');
+    const untagged = tagFx.run(['patch', '--tag'], { ...gitEnv, ALLOW_DIRTY: '1' });
+    assert.equal(untagged.status, 1);
+    assert.match(untagged.stderr, /"Release 0\.1\.2" is committed but not tagged\. Finish with: git tag -s -m "Release 0\.1\.2" v0\.1\.2$/m);
+    assert.doesNotMatch(untagged.stdout, /git push/);
+    assert.equal(git('log', '-1', '--format=%s'), 'Release 0.1.2');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

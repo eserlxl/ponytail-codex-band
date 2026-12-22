@@ -384,6 +384,11 @@ const { currentDisplay, newVersion } = computeNewVersion(pluginObj.version, pkgO
 const date = new Date().toISOString().slice(0, 10);
 const { updatedText: updatedChangelog, preview } = planChangelogUpdate(decoded.get(changelogPath), newVersion, date);
 
+const { spawnSync } = require('node:child_process');
+if (tag && spawnSync('git', ['-C', root, 'rev-parse', '-q', '--verify', `refs/tags/v${newVersion}`], { stdio: 'ignore' }).status === 0) {
+  fail(`bump-version: tag v${newVersion} already exists`);
+}
+
 if (dryRun) {
   process.stdout.write(
     `dry-run: ${currentDisplay} -> ${newVersion} (files not modified)\n` +
@@ -406,16 +411,16 @@ const updates = [
 ];
 
 const written = [];
-if (tag) {
-  const existing = require('node:child_process').spawnSync(
-    'git', ['-C', root, 'rev-parse', '-q', '--verify', `refs/tags/v${newVersion}`], { stdio: 'ignore' });
-  if (existing.status === 0) fail(`bump-version: tag v${newVersion} already exists`);
-}
-
 try {
   for (const [targetPath, content, mode] of updates) {
     atomicWriteFile(targetPath, content, mode);
     written.push(targetPath);
+  }
+  if (tag) {
+    // Ctrl-C, at the signing prompt for example, ends git; this process lives on to restore the files.
+    process.on('SIGINT', () => {});
+    const commit = spawnSync('git', ['-C', root, 'commit', '-q', '-m', `Release ${newVersion}`, '--', ...written], { stdio: 'inherit' });
+    if (commit.status !== 0) throw new Error('git commit failed');
   }
 } catch (err) {
   const rollbackErrors = [];
@@ -446,14 +451,16 @@ JS
 
 if [ -n "$TAG" ] && [ -z "$DRY_RUN" ]; then
   VERSION="$(node -p 'require(process.argv[1]).version' "$ROOT/package.json")"
-  git -C "$ROOT" commit -q -m "Release $VERSION" -- .codex-plugin/plugin.json package.json CHANGELOG.md
   # Sign the tag when the repository signs its commits or tags.
   TAG_MODE=-a
   if [ "$(git -C "$ROOT" config --bool tag.gpgSign || true)" = "true" ] ||
      [ "$(git -C "$ROOT" config --bool commit.gpgSign || true)" = "true" ]; then
     TAG_MODE=-s
   fi
-  git -C "$ROOT" tag "$TAG_MODE" -m "Release $VERSION" "v$VERSION"
+  if ! git -C "$ROOT" tag "$TAG_MODE" -m "Release $VERSION" "v$VERSION"; then
+    echo "bump-version: \"Release $VERSION\" is committed but not tagged. Finish with: git tag $TAG_MODE -m \"Release $VERSION\" v$VERSION" >&2
+    exit 1
+  fi
   echo "Committed \"Release $VERSION\" and tagged v$VERSION."
-  echo "Next: git push origin HEAD v$VERSION, then update the plugin in Codex and trust its hooks again (README, Quick start)."
+  echo "Next: git push --atomic origin HEAD v$VERSION, then update the plugin in Codex and trust its hooks again (README, Quick start)."
 fi
