@@ -751,7 +751,7 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
   assert.deepEqual(limited(claude + '}'), [`${claude},${codex('').replace(/"kind":"child","parent":"[^"]+"/g, '"kind":"chat"')}`, 'old']);
 });
 
-test('history import uses the newest complete Ponytail across both caches, Claude Code on ties, and honors the override', t => {
+test('history import uses the newest complete Ponytail of all three tools, Claude Code on ties, and honors the override', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const home = path.join(dir, 'home');
@@ -806,15 +806,28 @@ export function boardHtml(tasks: string[], now: number) { return '<h1>' + logo +
   fs.writeFileSync(path.join(codexCache, 'current', 'package.json'), JSON.stringify({ version: '1.13.0' }));
   checkBoard('Newer Codex board');
 
+  // Antigravity, and a user of Codex, keep one copy in a folder that is not named after the version: without one it ranks last.
+  let newest = 'Newer Codex board';
+  [path.join(home, '.gemini/config'), path.join(home, '.gemini/extensions'), env.CODEX_HOME, path.join(home, '.codex')].forEach((folder, i) => {
+    const copy = path.join(folder, folder.endsWith('extensions') ? '' : 'plugins', 'ponytail');
+    writeBoard(copy, copy);
+    checkBoard(newest);
+    fs.writeFileSync(path.join(copy, 'package.json'), JSON.stringify({ version: '1.13.' + i }));
+    checkBoard(newest = copy);
+  });
+
   // On equal versions the Claude Code copy wins, since Claude Code renders the same board.
-  writeBoard(path.join(claudeCache, '1.13.0'), 'Same-version Claude board');
+  writeBoard(path.join(claudeCache, '1.13.3'), 'Same-version Claude board');
   checkBoard('Same-version Claude board');
 
-  // Claude Code's folder can be moved; without a Ponytail in the new one, the old one's is used.
+  // Claude Code's folder can be moved: its copy wins on equal versions, and without one the old folder's is used.
   checkBoard('Same-version Claude board', { ...env, CLAUDE_CONFIG_DIR: path.join(dir, 'empty') });
   const moved = path.join(dir, 'moved');
-  writeBoard(path.join(moved, cachePath, '1.14.0'), 'Moved Claude board');
+  writeBoard(path.join(moved, cachePath, '1.13.3'), 'Moved Claude board');
   checkBoard('Moved Claude board', { ...env, CLAUDE_CONFIG_DIR: moved });
+  // So can Codex's, as here.
+  writeBoard(path.join(home, '.codex', cachePath, '1.13.4'), 'Default Codex board');
+  checkBoard('Default Codex board');
 
   const override = path.join(dir, 'override');
   writeBoard(override, 'Override board');

@@ -40,6 +40,6 @@ When a check fails, these are the places to look:
 - **Codex hook input:** `transcript_path` and `session_id`, or `agent_transcript_path` and `agent_id` for a subagent, and `turn_id`.
 - **Codex session files:** their names (`rollout-<time>-<session ID>.jsonl`, with `_<file ID>` after going back), and the records `session_meta`, `token_usage_record`, `turn_context`, `token_count`, `task_started`, `task_complete`, `turn_aborted`, `user_message` and `item_completed`.
 - **Codex session names:** `session_index.jsonl` in `$CODEX_HOME`, one line per naming with the session's `id` and `thread_name`.
-- **Install locations:** `plugins/cache/ponytail/ponytail/<version>` under `$CLAUDE_CONFIG_DIR`, `~/.claude` and `$CODEX_HOME`, with the version read from `package.json`.
+- **Install locations:** `plugins/cache/ponytail/ponytail/<version>` under `$CLAUDE_CONFIG_DIR`, `~/.claude`, `$CODEX_HOME` and `~/.codex`, then `~/.gemini/config/plugins/ponytail`, `~/.gemini/extensions/ponytail` and `plugins/ponytail` under both Codex folders, with the version read from `package.json`.
 
 When the board check fails, `--import` also prints a `templateError` field next to `renderer` saying why the template was not used, and the header of the plain table says it too.

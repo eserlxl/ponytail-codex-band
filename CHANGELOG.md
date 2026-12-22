@@ -13,6 +13,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - A column of your own in a ledger keeps a name with a comma or a quote. Before, the next sync wrote the name without quotes: the columns shifted, and after a quote no row of the file could be read.
 - A folder whose name ends in `.csv` in the ledger folder no longer keeps the board from being rebuilt.
 - A linked ledger that cannot be opened, for example because its folder may not be entered, stops the rebuild with the reason again, and the page keeps its rows. Since 0.4.0 they were left out in silence.
+- The board finds a Ponytail that is installed only for Antigravity, or only in `~/.codex` while `CODEX_HOME` names another folder, as ponytail-agy-band does. Before, the page switched between Ponytail's board and the plain table with the tool that wrote last.
 
 ## [0.4.0] - 2026-12-22
 

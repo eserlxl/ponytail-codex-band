@@ -13,26 +13,29 @@ const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 // in a new file, rollout-<time>-<thread>_<rollout>.jsonl.
 const rolloutName = /([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(_[\da-f-]{36})?\.jsonl$/i;
 
-/** Every Ponytail install in the Claude Code and Codex caches, newest first. */
+/** Every Ponytail install of Claude Code, Antigravity and Codex, newest first. */
 function ponytailInstalls() {
-  // The newest complete install from either cache is used. Claude Code renders the same board.html with its own
+  // The newest complete install is used, as in ponytail-agy-band. Claude Code renders the same board.html with its own
   // copy, so on equal versions its copy wins and the board layout does not flip with the last writer.
-  const found = [];
-  // The board does not move with CLAUDE_CONFIG_DIR, so an install in ~/.claude counts too.
-  const homes = [process.env.CLAUDE_CONFIG_DIR, path.join(os.homedir(), '.claude'), codexHome].filter(Boolean).map(dir => path.resolve(dir));
-  for (const home of new Set(homes)) {
-    const cache = path.join(home, 'plugins/cache/ponytail/ponytail');
-    let names;
-    try { names = fs.readdirSync(cache); } catch { continue; }
-    for (const name of names) {
-      const dir = path.join(cache, name);
-      // The board loader needs logo.ts too; a partial install would fall back to the standalone board.
-      const complete = ['board.ts', 'logo.ts'].every(f => fs.existsSync(path.join(dir, 'hooks/band', f)));
-      let version = name;
-      try { version = String(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version || name); } catch {}
-      found.push({ dir, version, complete });
-    }
-  }
+  const inHome = dir => path.join(os.homedir(), dir);
+  const versionsIn = home => {
+    const cache = path.resolve(home, 'plugins/cache/ponytail/ponytail');
+    try { return fs.readdirSync(cache).map(name => path.join(cache, name)); } catch { return []; }
+  };
+  // The board does not move with CLAUDE_CONFIG_DIR or CODEX_HOME, so the installs in ~/.claude and ~/.codex count too.
+  const dirs = new Set([
+    ...[process.env.CLAUDE_CONFIG_DIR, inHome('.claude')].filter(Boolean).flatMap(versionsIn),
+    ...[inHome('.gemini/config/plugins/ponytail'), inHome('.gemini/extensions/ponytail'),
+      path.resolve(codexHome, 'plugins/ponytail'), inHome('.codex/plugins/ponytail')].filter(dir => fs.existsSync(dir)),
+    ...[codexHome, inHome('.codex')].flatMap(versionsIn),
+  ]);
+  const found = [...dirs].map(dir => {
+    // The board loader needs logo.ts too; a partial install would fall back to the standalone board.
+    const complete = ['board.ts', 'logo.ts'].every(f => fs.existsSync(path.join(dir, 'hooks/band', f)));
+    let version = path.basename(dir).replace(/^\D.*/, '0'); // A folder named "ponytail" tells no version: it ranks last.
+    try { version = String(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version || version); } catch {}
+    return { dir, version, complete };
+  });
   // shortcut: a numeric compare ranks 1.0.0-rc.1 above 1.0.0; Ponytail publishes no pre-releases, use SemVer precedence if it starts.
   return found.sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }));
 }
