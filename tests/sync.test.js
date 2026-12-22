@@ -372,6 +372,7 @@ test('a session counts what its own rollout files add: after going back, in a fo
   const last = rollout('sessions', 2, `${root}_${third}`, {}, [...prompt('Edited again', 'gpt-2'), spend(root, 'r5', 100), ended('r5', 2), ...prompt('Last', 'gpt-3'), spend(root, 'r6', 200)]);
   // Back a third time, and stopped before the first response: Codex has only noted the count of the turns it kept.
   const stopped = rollout('sessions', 3, `${root}_${fourth}`, back, [start('r7'), count(100), stop('r7')]);
+  fs.writeFileSync(path.join(dir, 'sessions', `rollout-2026-01-01T04-00-00-${root}_${old}.jsonl`), ''); // Codex was killed before it wrote the header.
   const rootRow = [root, 'First prompt', '7', '4.0', '600', '120', 'Codex · gpt 3'];
   run([], JSON.stringify({ hook_event_name: 'Stop', session_id: root, transcript_path: last }));
   assert.deepEqual(rows(), [rootRow]); // Read from the last file first, then from the others.
@@ -411,6 +412,7 @@ test('a session counts what its own rollout files add: after going back, in a fo
   const aborted = (turn, hour, extra) => event({ type: 'turn_aborted', turn_id: turn, started_at: Date.parse(`2026-01-01T0${hour}:00:00Z`) / 1000, ...extra });
   rollout('sessions', 8, copied, { forked_from_id: root, timestamp: '2026-01-01T08:00:00.900Z' }, [{ type: 'session_meta', payload: { id: root } }, start('p1'), aborted('p1', 7, { duration_ms: 60000 }),
     start('p2'), aborted('p2', 8), spend(copied, 'k1', 100), start('k2'), aborted('k2', 8, { duration_ms: 60000 })]);
+  rollout('sessions', 9, `${copied}_${second}`, { forked_from_id: root, history_base: { thread_id: copied } }, prompt('Its own prompt'));
   // A fork whose first prompt was stopped and then edited: its first file spent nothing, and starts with the parent's count.
   rollout('sessions', 7, edited, { forked_from_id: root, history_base: { thread_id: root } }, [...prompt('Stopped', 'gpt-1'), start('e1'), count(300), stop('e1')]);
   rollout('sessions', 8, `${edited}_${second}`, { forked_from_id: root, history_base: { thread_id: edited } }, [...prompt('Edited', 'gpt-2'), spend(edited, 'e2', 400)]);
@@ -426,7 +428,7 @@ test('a session counts what its own rollout files add: after going back, in a fo
   const noneRow = [none, 'Codex · ' + none.slice(-8), '0', '0.0', '0', '0', 'Codex'];
   const restartedRow = [restarted, 'Too long', '2', '1.0', '100', '20', 'Codex · gpt 2'];
   const titledRow = [titled, 'Another way', '3', '0.0', '300', '60', 'Codex'];
-  const copiedRow = [copied, 'Codex · ' + copied.slice(-8), '2', '1.0', '100', '20', 'Codex'];
+  const copiedRow = [copied, 'Its own prompt', '2', '1.0', '100', '20', 'Codex'];
   const editedRow = [edited, 'Stopped', '2', '1.0', '100', '20', 'Codex · gpt 2'];
   const unknownRow = [unknown, '', '1', '0.0', '300', '60', 'Codex'];
   const redoneRow = [redone, 'Codex · ' + redone.slice(-8), '2', '0.0', '200', '40', 'Codex'];

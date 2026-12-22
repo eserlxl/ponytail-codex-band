@@ -102,7 +102,7 @@ export function boardHtml(tasks: { key: string }[], now: number, metadata: strin
   assert.match(kept.stdout, /^PASS .* board index: session listed under compat, its subagent under compat, its entry after Ponytail's scan: chat$/m);
   assert.doesNotMatch(kept.stdout, /^SKIP/m);
 
-  for (const [files, expected] of [
+  await Promise.all([
     [{ threads: `require('fs').writeFileSync(dir + '/board-threads.json', '{}')` }, /^FAIL .* board index: session listed under compat, its subagent under compat, its entry after Ponytail's scan: undefined$/m],
     // Ponytail keeps its index in another file.
     [{ threads: '' }, /^FAIL .* board index: session listed under compat, its subagent under compat, its entry after Ponytail's scan: chat; the scan left board-threads\.json as it was$/m],
@@ -117,12 +117,12 @@ export function boardHtml(tasks: { key: string }[], now: number, metadata: strin
     [{ ledger: undefined }, /^FAIL .* lock interop: exits 1,1,0,0, .*Cannot find module/m],
     // A scan that never ends: Node stops with the checks that are left undone.
     [{ threads: 'await new Promise(() => {});' }, /^PASS .* ledger header and rows$/m],
-  ]) {
+  ].map(async ([files, expected]) => {
     const res = await runCompat(t, extended, { board, threads, ledger: '', ...files });
     assert.match(res.stdout, expected);
     assert.equal(res.status, 1, res.stdout);
     assert.deepEqual(res.left, []);
-  }
+  }));
 });
 
 test('compat fails a board template the loader cannot compile, and says why', async t => {
@@ -140,7 +140,7 @@ test('compat fails a Ponytail header that does not extend ours', async t => {
 });
 
 test('compat reports a check that throws and a newest install without its board, and goes on with the next install', t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-compat-test-'));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-compat-test-'))); // The output shows the real path.
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const cache = path.join(dir, '.claude', 'plugins', 'cache', 'ponytail', 'ponytail');
   for (const version of ['10.0.0', '7.0.0']) {
@@ -184,7 +184,8 @@ export function boardHtml(): string { return '' }
 test('compat fails a Ponytail whose writer loses, repeats or leaves something behind', async t => {
   const own = "key.startsWith('ponytail-')"; // The rows of the lock check, not the first one.
   const cases = [
-    ['', /^PASS .* lock interop: 80 rows from 4 writers$/m],
+    // Ponytail renames something of its own before it holds the shared lock.
+    [`fs.writeFileSync(file + key, ''); fs.renameSync(file + key, file + '.own');`, /^PASS .* lock interop: 80 rows from 4 writers$/m],
     [`if (${own} && key.endsWith('-3')) return;`, /^FAIL .* lock interop: exits 0,0,0,0, 78\/80 rows, 78 unique, temp files 0$/m],
     [`if (${own} && key.endsWith('-3')) row = row.replaceAll('-3,', '-2,');`, /^FAIL .* lock interop: exits 0,0,0,0, 80\/80 rows, 78 unique, temp files 0$/m],
     [`if (${own}) fs.writeFileSync(file + '.tmp.1.2.3', '');`, /^FAIL .* lock interop: exits 0,0,0,0, 80\/80 rows, 80 unique, temp files 1$/m],
@@ -192,12 +193,12 @@ test('compat fails a Ponytail whose writer loses, repeats or leaves something be
       /^FAIL .* lock interop: exits 3,3,0,0, 80\/80 rows, 80 unique, temp files 0; Error: late$/m],
     [`if (${own}) return fs.appendFileSync(file, (fs.existsSync(file) ? '' : header + '\\n') + row + '\\n');`,
       /^FAIL .* lock interop: exits .*; a writer did not wait for \.agy-band\.lock$/m],
-    // It waits for the lock, but does not take it.
-    [`if (${own}) {
-    withLedgerLock(require('path').dirname(file), () => {});
+    // It does not take the lock, whether it waits for it or not.
+    ...["withLedgerLock(require('path').dirname(file), () => {});", ''].map(wait => [`if (${own}) {
+    ${wait}
     fs.writeFileSync(file + '.new', header + '\\n' + row + '\\n');
     return fs.renameSync(file + '.new', file);
-  }`, /^FAIL .* lock interop: exits 1,1,0,0, 40\/80 rows, 40 unique, temp files 0; Error: wrote without holding \.agy-band\.lock$/m],
+  }`, /^FAIL .* lock interop: exits 1,1,0,0, 40\/80 rows, 40 unique, temp files 0; Error: wrote without holding \.agy-band\.lock$/m]),
   ];
   await Promise.all(cases.map(async ([ledger, expected], i) => {
     const res = await runCompat(t, CSV_HEADER, { ledger });

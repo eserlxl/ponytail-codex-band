@@ -73,11 +73,11 @@ test('manifest versions stay in lockstep and scripts/bump-version.sh handles bum
       dir,
       scriptPath,
       run: (args, extraEnv = {}) =>
-        spawnSync(scriptPath, args, {
-          cwd: dir,
+        spawnSync(path.relative(tmp, scriptPath), args, {
+          cwd: tmp, // Not the plugin's folder: the script finds that itself, whatever CDPATH says.
           encoding: 'utf8',
           detached: true, // Its own process group, so that a test can send it a Ctrl-C.
-          env: { ...process.env, GIT_CEILING_DIRECTORIES: tmp, ...extraEnv }, // No repository above the temp folder counts.
+          env: { ...process.env, CDPATH: '.', GIT_CEILING_DIRECTORIES: tmp, ...extraEnv }, // No repository above the temp folder counts.
           timeout: 15000,
         }),
       readState: () => ({
@@ -308,7 +308,7 @@ fs.renameSync = (source, destination) => {
 };
 `, 'utf8');
 
-    const rollbackRes = rollbackFx.run(['patch'], { NODE_OPTIONS: `--require ./${shimName}` });
+    const rollbackRes = rollbackFx.run(['patch'], { NODE_OPTIONS: `--require "${path.join(rollbackFx.dir, shimName)}"` });
     assert.equal(rollbackRes.status, 1, rollbackRes.stderr);
     assert.match(rollbackRes.stderr, /injected CHANGELOG\.md rename failure/);
     assert.match(rollbackRes.stderr, /restored all modified files/);
@@ -365,10 +365,10 @@ fs.renameSync = (source, destination) => {
     const hook = path.join(tagFx.dir, '.git', 'hooks', 'pre-commit');
     fs.mkdirSync(path.dirname(hook), { recursive: true });
     for (const command of ['exit 1', 'kill -INT 0', 'kill -HUP 0']) {
-      fs.writeFileSync(hook, `#!/bin/sh\n${command}\n`, { mode: 0o755 });
+      fs.writeFileSync(hook, `#!/bin/sh\necho the reason >&2\n${command}\n`, { mode: 0o755 });
       const failed = tagFx.run(['patch', '--tag'], { ...gitEnv, ALLOW_DIRTY: '1' });
       assert.equal(failed.status, 1, command);
-      assert.match(failed.stderr, /git commit failed\); restored all modified files/);
+      assert.match(failed.stderr, /^the reason$[^]*git commit failed\); restored all modified files/m);
       assert.deepEqual(state(), before, command);
     }
     fs.rmSync(hook);
@@ -411,7 +411,7 @@ fs.renameSync = (source, destination) => {
     fs.rmSync(postCommit);
 
     // Where commits are signed, so is the tag. A stand-in signs here, so no key is needed.
-    git('config', 'commit.gpgSign', 'true');
+    git('config', 'commit.gpgSign', 'yes');
     fs.writeFileSync(gpg, '#!/bin/sh\ncat > /dev/null\nprintf "\\n[GNUPG:] SIG_CREATED \\n" >&2\necho stand-in signature\n');
     // A Ctrl-C between two writes does not leave the version files half changed: the release goes on.
     const shim = path.join(tagFx.dir, '.git', 'interrupt.js');
