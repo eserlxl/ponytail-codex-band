@@ -84,8 +84,8 @@ printf '%s\\n' key ',,,Codex · compat_child,,1,0.1,41,9,,,,,,,Codex · gpt 5.2'
 });
 
 test('compat ends and leaves nothing behind when Codex cannot start or a signal stops it', { timeout: 15000 }, async t => {
-  const broken = await runCompat(t, CSV_HEADER, { codex: '\n' });
-  assert.match(broken.stdout, /^FAIL codex checks stopped: spawn ENOEXEC$/m);
+  const broken = await runCompat(t, CSV_HEADER, { codex: '#!/dev/null/codex\n' });
+  assert.match(broken.stdout, /^FAIL codex checks stopped: spawn ENOTDIR$/m);
   const stopped = await Promise.all(['INT', 'TERM', 'HUP'].map(signal =>
     runCompat(t, CSV_HEADER, { codex: `#!/bin/sh\n[ "$1" = --version ] || kill -${signal} $PPID\n` })));
   for (const { status, left } of [broken, ...stopped]) assert.deepEqual([status, left], [1, []]);
@@ -196,8 +196,8 @@ test('compat fails a Ponytail whose writer loses, repeats or leaves something be
     [`if (${own}) fs.writeFileSync(file + '.tmp.1.2.3', '');`, /^FAIL .* lock interop: exits 0,0,0,0, 80\/80 rows, 80 unique, temp files 1$/m],
     [`if (${own} && key.endsWith('-0')) process.on('exit', () => { console.error('Error: late'); process.exitCode = 3; });`,
       /^FAIL .* lock interop: exits 3,3,0,0, 80\/80 rows, 80 unique, temp files 0; Error: late$/m],
-    // It does not wait for the lock, also when a busy computer lets it start late. Its first row takes it a moment.
-    ...['', `if (process.argv.includes('--worker')) ${sleep(1200)}`].map(preload =>
+    // It does not wait for the lock, also when a busy computer lets it start after our writers. Its first row takes it a moment.
+    ...['', `if (process.argv.includes('ponytail')) ${sleep(1200)}`].map(preload =>
       [`if (${own} && key.endsWith('-0')) ${sleep(400)}
   if (${own}) return fs.appendFileSync(file, (fs.existsSync(file) ? '' : header + '\\n') + row + '\\n');`,
         /^FAIL .* lock interop: exits .*; a writer did not wait for \.agy-band\.lock$/m, preload]),
