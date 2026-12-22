@@ -44,6 +44,10 @@ function runCompat(t, header, files) {
   // The lock check holds the lock for longer than a user's own limit may allow.
   const env = { ...process.env, HOME: dir, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: 'ponytail', TMPDIR: dir, PATH: path.join(dir, 'bin'), PONYTAIL_LOCK_TIMEOUT_MS: '500',
     CODEX_SQLITE_HOME: dir, PONYTAIL_BAND_DIR: path.join(dir, 'own') };
+  if (files?.preload) {
+    fs.writeFileSync(path.join(dir, 'bin', 'preload.js'), files.preload);
+    env.NODE_OPTIONS = '--require ./bin/preload.js';
+  }
   return new Promise(resolve => execFile(process.execPath, ['--no-warnings', compat], { cwd: dir, env, timeout: 30000 },
     (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr, left: fs.readdirSync(dir).filter(name => name !== 'ponytail' && name !== 'bin') })));
 }
@@ -183,6 +187,7 @@ export function boardHtml(): string { return '' }
 
 test('compat fails a Ponytail whose writer loses, repeats or leaves something behind', async t => {
   const own = "key.startsWith('ponytail-')"; // The rows of the lock check, not the first one.
+  const sleep = ms => `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${ms});`;
   const cases = [
     // Ponytail renames something of its own before it holds the shared lock.
     [`fs.writeFileSync(file + key, ''); fs.renameSync(file + key, file + '.own');`, /^PASS .* lock interop: 80 rows from 4 writers$/m],
@@ -191,8 +196,11 @@ test('compat fails a Ponytail whose writer loses, repeats or leaves something be
     [`if (${own}) fs.writeFileSync(file + '.tmp.1.2.3', '');`, /^FAIL .* lock interop: exits 0,0,0,0, 80\/80 rows, 80 unique, temp files 1$/m],
     [`if (${own} && key.endsWith('-0')) process.on('exit', () => { console.error('Error: late'); process.exitCode = 3; });`,
       /^FAIL .* lock interop: exits 3,3,0,0, 80\/80 rows, 80 unique, temp files 0; Error: late$/m],
-    [`if (${own}) return fs.appendFileSync(file, (fs.existsSync(file) ? '' : header + '\\n') + row + '\\n');`,
-      /^FAIL .* lock interop: exits .*; a writer did not wait for \.agy-band\.lock$/m],
+    // It does not wait for the lock, also when a busy computer lets it start late. Its first row takes it a moment.
+    ...['', `if (process.argv.includes('--worker')) ${sleep(1200)}`].map(preload =>
+      [`if (${own} && key.endsWith('-0')) ${sleep(400)}
+  if (${own}) return fs.appendFileSync(file, (fs.existsSync(file) ? '' : header + '\\n') + row + '\\n');`,
+        /^FAIL .* lock interop: exits .*; a writer did not wait for \.agy-band\.lock$/m, preload]),
     // It does not take the lock, whether it waits for it or not.
     ...["withLedgerLock(require('path').dirname(file), () => {});", ''].map(wait => [`if (${own}) {
     ${wait}
@@ -200,8 +208,8 @@ test('compat fails a Ponytail whose writer loses, repeats or leaves something be
     return fs.renameSync(file + '.new', file);
   }`, /^FAIL .* lock interop: exits 1,1,0,0, 40\/80 rows, 40 unique, temp files 0; Error: wrote without holding \.agy-band\.lock$/m]),
   ];
-  await Promise.all(cases.map(async ([ledger, expected], i) => {
-    const res = await runCompat(t, CSV_HEADER, { ledger });
+  await Promise.all(cases.map(async ([ledger, expected, preload], i) => {
+    const res = await runCompat(t, CSV_HEADER, { ledger, preload });
     assert.match(res.stdout, expected);
     assert.equal(res.status, i ? 1 : 0, ledger);
   }));

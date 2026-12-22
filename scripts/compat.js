@@ -29,6 +29,7 @@ if (process.argv[2] === '--worker') {
     if (path.basename(to) === 'compat.csv' && holder !== process.pid) throw new Error('wrote without holding .agy-band.lock');
     renameSync(from, to);
   };
+  fs.writeFileSync(path.join(ledgerDir, `ready-${process.pid}`), '');
   for (let i = 0; i < STRESS_ROWS; i++) {
     const key = `${who}-${process.pid}-${i}`;
     const fields = [key, '2026-01-01 00:00', 'compat', key, '', '1', '1.0', '10', '1'];
@@ -126,13 +127,16 @@ async function checkInstall(name, dir) {
   // c) Ponytail's writer and ours, two processes each, on one ledger: no row lost, no temp file left.
   if (old && !fs.existsSync(ledgerJs)) return console.log(`SKIP ${name} lock interop: no hooks/band/ledger.js (Ponytail before 5.4.0)`);
   await withTemp(tmp => {
-    const env = { ...process.env, PONYTAIL_BAND_DIR: tmp, PONYTAIL_PLUGIN_DIR: dir, PONYTAIL_LOCK_TIMEOUT_MS: '' };
+    const env = { ...process.env, PONYTAIL_BAND_DIR: tmp, PONYTAIL_PLUGIN_DIR: dir, PONYTAIL_LOCK_TIMEOUT_MS: '30000' };
     // Writers without a common lock lose a row only now and then. So all four start while this process has the lock, and none
     // may write before it is released.
     const [workers, early] = withLedgerLock(tmp, () => {
       const started = ['ponytail', 'ponytail', 'codex', 'codex'].map(who =>
         spawn(process.execPath, ['--no-warnings', __filename, '--worker', who, tmp, dir, header], { env, stdio: ['ignore', 'ignore', 'pipe'] }));
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+      const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      // Starting can take a while on a busy computer, and a writer that has not started yet cannot be early.
+      for (let i = 0; i < 100 && fs.readdirSync(tmp).filter(f => f.startsWith('ready-')).length < started.length; i++) sleep(100);
+      sleep(1000);
       return [started, fs.existsSync(path.join(tmp, 'compat.csv'))];
     });
     const done = workers.map(w => new Promise(resolve => {
