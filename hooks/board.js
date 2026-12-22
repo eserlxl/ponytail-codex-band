@@ -66,7 +66,7 @@ function writeAtomic(filePath, content, expected) {
     try {
       fs.rmSync(tmp, { force: true });
     } catch {}
-    throw err;
+    throw Object.assign(err, { unwritten: true });
   }
   return true;
 }
@@ -382,6 +382,7 @@ function rebuildBoardHtml(ledgerDir, ponytailDir, parents) {
     writeAtomic(boardFile, html);
     return { boardFile, totalTasks: tasks.length, renderer: 'ponytail' };
   } catch (error) {
+    if (error.unwritten) throw error; // A full disk is no fault of the template: the page that is there stays.
     // Say why Ponytail's template was not used; a silent fallback hid two Ponytail 5.4.0 breaks.
     const templateError = ponytailDir ? error.message : 'no Ponytail install found';
     const tasks = csvFiles.flatMap(f => tasksFromLocal(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));

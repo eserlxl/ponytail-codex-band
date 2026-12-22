@@ -659,7 +659,8 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
   assert.equal(fs.statSync(index).mode & 0o777, 0o600);
   // The parent's own hook knows nothing of its subagents: their entries stay, and so does the file.
   const { ino } = fs.statSync(index);
-  const hook = run([], JSON.stringify({ hook_event_name: 'Stop', session_id: id, transcript_path: path.join(dir, 'sessions', `rollout-${id}.jsonl`) }));
+  const input = JSON.stringify({ hook_event_name: 'Stop', session_id: id, transcript_path: path.join(dir, 'sessions', `rollout-${id}.jsonl`) });
+  const hook = run([], input);
   assert.equal(hook.status, 0, hook.stderr);
   assert.equal(fs.readFileSync(index, 'utf8'), indexed);
   assert.equal(fs.statSync(index).ino, ino);
@@ -673,6 +674,19 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
   fs.rmSync(index);
   importBoard(`{${codex('')}`);
   assert.equal(fs.existsSync(index), false);
+
+  // A file size limit stands in for a nearly full disk: the ledger fits, but not the index, which lacks the session, or not the
+  // board. The page that is there stays, and Codex shows why.
+  const page = path.join(ledgerDir, 'board.html');
+  const before = fs.readFileSync(page, 'utf8');
+  const large = `{"claude-1":{"kind":"chat","title":"${'x'.repeat(200000)}"}`;
+  for (const metadata of [large + '}', `${large},${codex('')}`]) {
+    fs.writeFileSync(index, metadata);
+    const res = spawnSync('/bin/sh', ['-c', 'ulimit -f 100; exec "$0" --no-warnings "$1"', process.execPath, script], { env, input, timeout: 5000, encoding: 'utf8' });
+    assert.match(JSON.parse(res.stdout).systemMessage, /^Ponytail Band: EFBIG/, res.stdout + res.stderr);
+    assert.equal(fs.readFileSync(page, 'utf8'), before);
+    assert.equal(fs.readFileSync(index, 'utf8'), metadata);
+  }
 });
 
 test('history import uses the newest complete Ponytail across both caches, Claude Code on ties, and honors the override', t => {
