@@ -302,8 +302,8 @@ function loadPonytailBoardModule(ponytailDir) {
   return compileTs(boardPath);
 }
 
-function serializeBoardPayload(tasks, now) {
-  return JSON.stringify({ now, tasks })
+function serializeBoardPayload(tasks, now, templateError) {
+  return JSON.stringify({ now, tasks, templateError })
     .replace(/</g, '\\u003c')
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029');
@@ -352,8 +352,8 @@ function renderStandaloneBoardHtml(payload) {
   var data = JSON.parse(document.getElementById('board-data').textContent || '{}');
   var tasks = Array.isArray(data.tasks) ? data.tasks.slice() : [];
   tasks.sort(function(a,b){ return String(b.started || '').localeCompare(String(a.started || '')); });
-  var totalCost = tasks.reduce(function(s,t){ return s + (Number(t.cost) || 0); }, 0);
-  document.getElementById('board-summary').textContent = tasks.length + ' task(s) · $' + totalCost.toFixed(2);
+  document.getElementById('board-summary').textContent = tasks.length + ' task(s)' +
+    (data.templateError ? ' · Ponytail template not used: ' + data.templateError : '');
   var tbody = document.getElementById('board-rows');
   if (!tasks.length) {
     var tr = document.createElement('tr');
@@ -374,7 +374,7 @@ function renderStandaloneBoardHtml(payload) {
       [t.cost ? '$' + Number(t.cost).toFixed(2) : '-', 'num'],
       [String(t.turns || 0), 'num'],
       [Number(t.agentMinutes || 0).toFixed(1), 'num'],
-      [Number(t.tokens || 0).toLocaleString(), 'num'],
+      [Number(t.tokens || 0).toLocaleString('en'), 'num'],
       [t.tests || '', ''],
       [t.level || '', ''],
       [t.model || '', '']
@@ -434,7 +434,7 @@ function rebuildBoardHtml(ledgerDir, ponytailDir, parents) {
       // Say why Ponytail's template was not used; a silent fallback hid two Ponytail 5.4.0 breaks.
       const templateError = ponytailDir ? error.message : 'no Ponytail install found';
       const tasks = csvFiles.flatMap(f => tasksFromLocal(fs.readFileSync(path.join(ledgerDir, f), 'utf8')));
-      writeAtomic(boardFile, renderStandaloneBoardHtml(serializeBoardPayload(tasks, Date.now())));
+      writeAtomic(boardFile, renderStandaloneBoardHtml(serializeBoardPayload(tasks, Date.now(), ponytailDir && templateError)));
       return { boardFile, totalTasks: tasks.length, renderer: 'standalone', templateError };
     }
   });

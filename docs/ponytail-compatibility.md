@@ -30,4 +30,4 @@ When a check fails, these are the places to look:
 - **Lock:** the shared `.agy-band.lock` in the ledger directory, its `pid:ms:seq` token, its 15-second stale and 5-minute hold rules, and temp files named `<file>.tmp.<pid>.<ms>.<seq>`. Ponytail 5.4.0's `hooks/band/ledger.js` releases the lock by setting its mtime to 1980 instead of deleting it.
 - **Install locations:** `plugins/cache/ponytail/ponytail/<version>` under `$CLAUDE_CONFIG_DIR`, `~/.claude` and `$CODEX_HOME`, with the version read from `package.json`.
 
-When the board check fails, `--import` also prints a `templateError` field next to `renderer` saying why the template was not used.
+When the board check fails, `--import` also prints a `templateError` field next to `renderer` saying why the template was not used, and the header of the plain table says it too.

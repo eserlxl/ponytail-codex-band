@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { CSV_HEADER, formatStamp, parseCsvLocal, withLedgerLock, writeAtomic } = require('../hooks/board');
 const script = path.resolve(__dirname, '../hooks/sync-band.js');
@@ -111,19 +112,30 @@ test('SubagentStop and Interrupt record the session whose turn ended, with that 
   assert.equal(new Set(Object.values(hooks).map(([{ hooks: [{ command }] }]) => command)).size, 1);
 });
 
+/** What the standalone page shows in a German browser: its summary line and the text of each table cell. */
+function showBoard(html) {
+  const element = () => ({ children: [], appendChild(child) { this.children.push(child); } });
+  const elements = { 'board-data': { textContent: html.match(/id="board-data">(.*)<\/script>/)[1] }, 'board-summary': {}, 'board-rows': element() };
+  const page = vm.createContext({ document: { getElementById: id => elements[id], createElement: element } });
+  vm.runInContext("{ const f = Number.prototype.toLocaleString; Number.prototype.toLocaleString = function (locale = 'de') { return f.call(this, locale); }; }", page);
+  vm.runInContext(html.match(/<script>([^]*)<\/script>/)[1], page);
+  return [elements['board-summary'].textContent, ...elements['board-rows'].children.map(tr => tr.children.map(td => td.textContent))];
+}
+
 test('history import writes the standalone board over any page when no Ponytail template is usable', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
   const dataBlock = '<script type="application/json" id="board-data">{}</script>';
 
-  function importBoard(name, html) {
+  function importBoard(name, html, extra) {
     const bandDir = path.join(dir, name);
     fs.mkdirSync(bandDir);
+    fs.writeFileSync(path.join(bandDir, 'demo.csv'), `${CSV_HEADER}\nk1,2026-01-01 00:00,demo,One,,2,1.5,1234,5,,,,,,,m\n`);
     const boardFile = path.join(bandDir, 'board.html');
     fs.writeFileSync(boardFile, html);
     const output = execFileSync(process.execPath, ['--no-warnings', script, '--import'], {
-      env: { ...env, PONYTAIL_BAND_DIR: bandDir }, timeout: 5000, encoding: 'utf8',
+      env: { ...env, PONYTAIL_BAND_DIR: bandDir, ...extra }, timeout: 5000, encoding: 'utf8',
     });
     const { renderer, templateError } = JSON.parse(output);
     return { renderer, templateError, html: fs.readFileSync(boardFile, 'utf8') };
@@ -134,13 +146,18 @@ test('history import writes the standalone board over any page when no Ponytail 
   // The fallback says why the template was not used.
   assert.match(standalone.templateError, /Ponytail board sources missing under .*absent/);
   assert.match(standalone.html, /<title>Ponytail Board<\/title>/);
+  const row = ['2026-01-01 00:00', 'demo', 'One', '-', '2', '1.5', '1,234', '', '', 'm'];
+  assert.deepEqual(showBoard(standalone.html), [`1 task(s) · Ponytail template not used: ${standalone.templateError}`, row]);
+  // Without a Ponytail the plain table is what the user expects.
+  const alone = importBoard('alone', '', { HOME: dir, CLAUDE_CONFIG_DIR: '', PONYTAIL_PLUGIN_DIR: '' });
+  assert.deepEqual([alone.templateError, ...showBoard(alone.html)], ['no Ponytail install found', '1 task(s)', row]);
 
   // A page Ponytail 5.4.0 rendered needs fields that only its template fills in: with fresh rows alone it lists none.
   const ponytail = importBoard('ponytail', `<html><body>OLD-PAGE${dataBlock}</body></html>`);
   assert.equal(ponytail.renderer, 'standalone');
   assert.match(ponytail.templateError, /Ponytail board sources missing/);
   assert.doesNotMatch(ponytail.html, /OLD-PAGE/);
-  assert.match(ponytail.html, /id="board-data">\{"now":\d+,"tasks":\[\]\}<\/script>/);
+  assert.deepEqual(showBoard(ponytail.html)[1], row);
 });
 
 test('the ledger lock sweep removes stale writeAtomic temp files and preserves ledgers', t => {
