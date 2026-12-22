@@ -18,7 +18,7 @@ function ponytailInstalls() {
   // Use the newest complete install from either cache. Claude Code renders the same board.html with its own
   // copy, so on equal versions its copy wins and the board layout does not flip with the last writer.
   const found = [];
-  for (const home of [path.join(os.homedir(), '.claude'), codexHome]) {
+  for (const home of [process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), codexHome]) {
     const cache = path.join(home, 'plugins/cache/ponytail/ponytail');
     let names;
     try { names = fs.readdirSync(cache); } catch { continue; }

@@ -524,6 +524,7 @@ test('history import uses the newest complete Ponytail across both caches, Claud
     ...process.env,
     HOME: home,
     USERPROFILE: home,
+    CLAUDE_CONFIG_DIR: '',
     CODEX_HOME: path.join(dir, 'codex'),
     PONYTAIL_BAND_DIR: path.join(dir, 'band'),
   };
@@ -573,6 +574,11 @@ export function boardHtml(tasks: string[], now: number) { return '<h1>' + logo +
   // On equal versions the Claude Code copy wins, since Claude Code renders the same board.
   writeBoard(path.join(claudeCache, '1.13.0'), 'Same-version Claude board');
   checkBoard('Same-version Claude board');
+
+  // Claude Code's folder can be moved.
+  const moved = path.join(dir, 'moved');
+  writeBoard(path.join(moved, cachePath, '1.14.0'), 'Moved Claude board');
+  checkBoard('Moved Claude board', { ...env, CLAUDE_CONFIG_DIR: moved });
 
   const override = path.join(dir, 'override');
   writeBoard(override, 'Override board');

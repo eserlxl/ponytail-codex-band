@@ -81,7 +81,7 @@ test('compat reports a check that throws and goes on with the next install', t =
   fakePonytail(path.join(cache, '9.0.0'), CSV_HEADER);
   fs.rmSync(path.join(cache, '9.0.0', 'hooks', 'band', 'metrics.ts'));
   fakePonytail(path.join(cache, '8.0.0'), CSV_HEADER);
-  const env = { ...process.env, HOME: dir, CODEX_HOME: dir };
+  const env = { ...process.env, HOME: dir, CODEX_HOME: dir, CLAUDE_CONFIG_DIR: '' };
   delete env.PONYTAIL_PLUGIN_DIR;
   const res = spawnSync(process.execPath, ['--no-warnings', compat], { env, timeout: 30000, encoding: 'utf8' });
 
