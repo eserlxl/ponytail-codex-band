@@ -10,6 +10,8 @@ const vm = require('node:vm');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { CSV_HEADER, formatStamp, parseCsvLocal, withLedgerLock, writeAtomic } = require('../hooks/board');
 const script = path.resolve(__dirname, '../hooks/sync-band.js');
+// A broken change must fail here, not write into the ledgers of whoever runs the tests.
+Object.assign(process.env, { HOME: '/nonexistent', USERPROFILE: '/nonexistent', XDG_CONFIG_HOME: '' });
 
 test('Stop and history import share idempotent session rows and preserve foreign usage', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-band-test-'));

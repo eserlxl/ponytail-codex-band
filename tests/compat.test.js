@@ -9,6 +9,8 @@ const path = require('node:path');
 const { execFile, spawnSync } = require('node:child_process');
 const { CSV_HEADER } = require('../hooks/board');
 const compat = path.resolve(__dirname, '../scripts/compat.js');
+// A broken change must fail here, not write into the ledgers of whoever runs the tests.
+Object.assign(process.env, { HOME: '/nonexistent', USERPROFILE: '/nonexistent', XDG_CONFIG_HOME: '' });
 
 // A minimal Ponytail install: a board that reads keys from the first column, and no ledger.js or threads.js by default.
 function fakePonytail(dir, header, { board, threads, ledger, navigation = 'for (const t of tasks) t.root = t.kind === "chat" ? t : tasks.find(p => p.key === t.parent);' } = {}) {
