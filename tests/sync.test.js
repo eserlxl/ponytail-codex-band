@@ -365,7 +365,8 @@ test('history import reads dated folders into the default ledger folder and writ
   const usage = (total, output) => ({ total_tokens: total, input_tokens: total - output, output_tokens: output });
   const event = payload => ({ type: 'event_msg', payload });
   const count = (total, output) => event({ type: 'token_count', info: { total_token_usage: usage(total, output) } });
-  const spend = (turn, total, output) => ({ type: 'token_usage_record', payload: { thread_id: modern, turn_id: turn, usage: usage(100, 10), thread_token_usage: usage(total, output) } });
+  // Each record is longer than one read of the file (64 KB).
+  const spend = (turn, total, output) => ({ type: 'token_usage_record', payload: { pad: '.'.repeat(70000), thread_id: modern, turn_id: turn, usage: usage(100, 10), thread_token_usage: usage(total, output) } });
   const model = name => ({ type: 'turn_context', payload: { model: name } });
   const turn = (id, seconds, ...records) => [event({ type: 'task_started', turn_id: id }), ...records, event({ type: 'task_complete', turn_id: id, duration_ms: seconds * 1000 })];
   function rollout(id, project, records) {
@@ -373,11 +374,13 @@ test('history import reads dated folders into the default ledger folder and writ
     fs.mkdirSync(path.dirname(file), { recursive: true });
     // Codex starts a session at 21:07 UTC, which is the next day in Istanbul.
     const meta = { type: 'session_meta', payload: { id, cwd: '/work/' + project, timestamp: '2026-03-04T21:07:00Z' } };
-    fs.writeFileSync(file, [meta, ...records].map(r => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n') + '\n');
+    fs.writeFileSync(file, [meta, ...records].map(r => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n'));
   }
+  // JSON leaves the Unicode line separators in a pasted prompt as they are; they do not end a record.
+  const pasted = title.replace(' a', '\u2028a').replace(' <', '\u2029<');
   // Lines that say nothing about usage, or are damaged, in the middle of a session that goes on.
   const noise = ['{"broken":', { type: 'ghost' }, event({ type: 'token_count', info: null }), event({ type: 'agent_message', message: 'done' })];
-  rollout(modern, 'one', [model('gpt-1'), event({ type: 'user_message', message: title }), ...turn('m1', 60, spend('m1', 100, 10), count(900, 90)), ...noise,
+  rollout(modern, 'one', [model('gpt-1'), event({ type: 'user_message', message: pasted }), ...turn('m1', 60, spend('m1', 100, 10), count(900, 90)), ...noise,
     event({ type: 'user_message', message: 'Second prompt' }), model('gpt-2'), ...turn('m2', 90, spend('m2', 250, 30), count(999, 99))]);
   rollout(legacy, 'two', [model('gpt-1'), ...turn('o1', 60, count(100, 10)), ...noise, model('gpt-2'), ...turn('o2', 30, count(250, 30))]);
   const row = (id, project, name, minutes) => [`codex-${id}`, '2026-03-05 00:07', project, name, '', '2', minutes, '250', '30', '', '', '', '', '', '', 'Codex · gpt 2'];

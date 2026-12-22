@@ -4,7 +4,6 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const readline = require('node:readline');
 const { CSV_HEADER, defaultLedgerDir, formatStamp, parseCsvLocal, csvField,
   rebuildBoardHtml, withLedgerLock, writeAtomic } = require('./board');
 
@@ -65,6 +64,18 @@ function sessionName({ id, agent_path: agentPath, source }) {
   return (typeof kind === 'string' ? kind + ' ' : '') + id.slice(-8);
 }
 
+/** The lines of a file. readline would also end one at U+2028 and U+2029, which JSON leaves as they are inside a record. */
+async function* readLines(file) {
+  let rest = '';
+  for await (const chunk of fs.createReadStream(file, 'utf8')) {
+    const lines = chunk.split('\n');
+    lines[0] = rest + lines[0];
+    rest = lines.pop();
+    yield* lines;
+  }
+  yield rest;
+}
+
 /** What one rollout file adds to its session. `endingTurn` is the turn whose hook is running, if any. */
 async function readRollout(file, endingTurn) {
   const [, id, part = ''] = path.basename(file).match(rolloutName) || [];
@@ -77,8 +88,7 @@ async function readRollout(file, endingTurn) {
   // The token_count events so far, added up, and the last of them.
   const legacy = { ...offset };
   let count = { ...offset };
-  const lines = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
-  for await (const line of lines) {
+  for await (const line of readLines(file)) {
     let record;
     try { record = JSON.parse(line); } catch { continue; }
     const p = record?.payload;
