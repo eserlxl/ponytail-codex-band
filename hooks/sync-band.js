@@ -148,7 +148,9 @@ async function readRollout(file, endingTurn) {
   // review ("guardian") is an instruction that Codex wrote.
   const ownTitle = (!fork || meta.history_base) && !meta.source?.subagent?.other && title;
   return { id, part, meta, started, model, title: ownTitle, turns: modern ? turns : legacyTurns, durations,
-    total: usage.total_tokens + offset.total_tokens, output: usage.output_tokens + offset.output_tokens, counters };
+    total: usage.total_tokens + offset.total_tokens, output: usage.output_tokens + offset.output_tokens,
+    // Up to 0.3.4 no row came from a file begun by going back, and the counter of such a file can hold the session's true total.
+    counters: part ? undefined : counters };
 }
 
 /** The ledger row of one session: its files added up, each once, from the copy with the most tokens. */

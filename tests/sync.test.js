@@ -321,7 +321,7 @@ test('a session counts what its own rollout files add: after going back, in a fo
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { ...process.env, CODEX_HOME: dir, PONYTAIL_BAND_DIR: dir, PONYTAIL_PLUGIN_DIR: path.join(dir, 'absent') };
   const run = (args, input) => execFileSync(process.execPath, ['--no-warnings', script, ...args], { env, input, timeout: 5000, encoding: 'utf8' });
-  const [root, second, third, fourth, fork, old, long, none, titled, cut] = ['a1', 'a2', 'a7', 'a8', 'a3', 'a4', 'a5', 'a6', 'a9', 'aa'].map(n => '00000000-0000-0000-0000-0000000000' + n);
+  const [root, second, third, fourth, fork, old, long, none, titled, cut, redone] = ['a1', 'a2', 'a7', 'a8', 'a3', 'a4', 'a5', 'a6', 'a9', 'aa', 'ab'].map(n => '00000000-0000-0000-0000-0000000000' + n);
   const usage = total => ({ total_tokens: total, output_tokens: total / 5 });
   const spend = (id, turn, total, own = 100) => ({ type: 'token_usage_record', payload: { thread_id: id, turn_id: turn, usage: usage(own), thread_token_usage: usage(total) } });
   const event = payload => ({ type: 'event_msg', payload });
@@ -365,6 +365,9 @@ test('a session counts what its own rollout files add: after going back, in a fo
   // A fork that this version recorded, with a turn that this reading of its file does not hold.
   rollout('sessions', 6, titled, { forked_from_id: root, history_base: { thread_id: root } }, [...prompt('Another way', 'gpt-2'), spend(titled, 't1', 400), spend(titled, 't2', 500)]);
   fs.appendFileSync(path.join(dir, 'demo.csv'), `codex-${titled},,demo,Another way,,3,0.0,300,60,,,,,,,Codex\n`);
+  // Back to a turn that spent nothing: the second file goes on from the whole count of the first.
+  const first = rollout('sessions', 8, redone, {}, [spend(redone, 'd1', 100)]);
+  rollout('sessions', 9, `${redone}_${second}`, { history_base: { thread_id: redone } }, [spend(redone, 'd2', 200)]);
   // One turn under a Codex that wrote only token_count events, then one under a newer Codex.
   const start = turn => event({ type: 'task_started', turn_id: turn });
   // A request that exceeds the context window: Codex puts the window size in the count, and goes on from there.
@@ -380,13 +383,15 @@ test('a session counts what its own rollout files add: after going back, in a fo
   const oldRow = minutes => [old, 'Codex · ' + old.slice(-8), '2', minutes, '300', '60', 'Codex'];
   const longRow = [long, 'Codex · ' + long.slice(-8), '1', '0.0', '100', '20', 'Codex'];
   const titledRow = [titled, 'Another way', '3', '0.0', '300', '60', 'Codex'];
-  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, longRow, oldRow('0.0')]);
+  const redoneRow = [redone, 'Codex · ' + redone.slice(-8), '2', '0.0', '200', '40', 'Codex'];
+  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, longRow, oldRow('0.0'), redoneRow]);
 
-  // With its later file gone the first session adds up to less, so its row stays; at an equal count the newer reading counts.
+  // With one of its files gone a session adds up to less, so its row stays; at an equal count the newer reading counts.
   for (const folder of ['sessions', 'archived_sessions']) fs.rmSync(path.join(dir, folder, path.basename(later)));
+  fs.rmSync(first);
   fs.appendFileSync(oldFile, JSON.stringify(event({ type: 'task_complete', turn_id: 'o1', duration_ms: 60000 })) + '\n');
   run(['--import']);
-  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, longRow, oldRow('1.0')]);
+  assert.deepEqual(rows(), [rootRow, forkRow, cutRow, titledRow, longRow, oldRow('1.0'), redoneRow]);
 });
 
 test('history import reads dated folders into the default ledger folder and writes whole rows and a readable board', t => {
