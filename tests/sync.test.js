@@ -549,8 +549,11 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
   const id = '00000000-0000-0000-0000-0000000000c1';
   // Ponytail reads trailing digits of a key as a start time, so this one is looked up without its last group.
   const child = '00000000-0000-0000-0000-000000000002';
+  // Its own subagent, whose record names the parent only in the source.
+  const grandchild = '00000000-0000-0000-0000-0000000000c3';
   fs.mkdirSync(path.join(dir, 'sessions'));
-  for (const [key, extra] of [[id, {}], [child, { parent_thread_id: id }]]) {
+  const source = { subagent: { thread_spawn: { parent_thread_id: child, depth: 2 } } };
+  for (const [key, extra] of [[id, {}], [child, { parent_thread_id: id }], [grandchild, { source }]]) {
     const records = [
       { type: 'session_meta', payload: { id: key, cwd: '/work/demo', timestamp: '2026-01-01T00:00:00Z', ...extra } },
       { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 100, output_tokens: 10 } } } },
@@ -563,11 +566,11 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
     const res = run(['--import']);
     assert.equal(res.status, 0, res.stderr);
     assert.equal(JSON.parse(res.stdout).renderer, 'ponytail');
-    assert.equal(fs.readFileSync(path.join(ledgerDir, 'board.html'), 'utf8'), `L:3:claude-1|codex-${child}|codex-${id}:${metadata}`);
+    assert.equal(fs.readFileSync(path.join(ledgerDir, 'board.html'), 'utf8'), `L:4:claude-1|codex-${child}|codex-${id}|codex-${grandchild}:${metadata}`);
   }
 
   // Ponytail 5.4.0's board lists a row under its project only through this index, so Codex sessions get entries.
-  const codex = title => `"codex-00000000-0000-0000-0000":{"kind":"child",${title}"parent":"codex-${id}"},"codex-${id}":{"kind":"chat"}}`;
+  const codex = title => `"codex-00000000-0000-0000-0000":{"kind":"child",${title}"parent":"codex-${id}"},"codex-${id}":{"kind":"chat"},"codex-${grandchild}":{"kind":"child","parent":"codex-00000000-0000-0000-0000"}}`;
   const indexed = `${claude},${codex('"title":"Kept",')}`;
   importBoard(indexed);
   assert.equal(fs.readFileSync(index, 'utf8'), indexed);

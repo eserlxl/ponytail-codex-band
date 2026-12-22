@@ -162,8 +162,9 @@ function sessionRow(rollouts) {
     '', turns.size, (sum([...turns].map(t => durations.get(t) || 0)) / 60000).toFixed(1),
     sum(files.map(f => f.total)), sum(files.map(f => f.output)), '', '', '', '', '', '',
     model ? 'Codex · ' + model.replaceAll('-', ' ') : 'Codex'];
-  // Not ledger columns: sync() and the board's index use them.
-  return Object.assign(row, { inherited, parent: meta.parent_thread_id && `codex-${meta.parent_thread_id}` });
+  // Not ledger columns: sync() and the board's index use them. Like Codex, look in both places for the parent.
+  const parent = meta.parent_thread_id || meta.source?.subagent?.thread_spawn?.parent_thread_id;
+  return Object.assign(row, { inherited, parent: parent && `codex-${parent}` });
 }
 
 /** Every rollout file whose name matches, from the active and the archived sessions. */
