@@ -60,7 +60,7 @@ function eventTitle(p) {
   return raw ? Array.from(raw.replace(/^[^]*?## My request for Codex:/, '').trim().replace(/\s+/g, ' ')).slice(0, 100).join('') : '';
 }
 
-/** The names of sessions in Codex, by ID. Each naming adds a line to this file, so the last one counts. */
+/** All names each session has had in Codex, the present one last: each naming adds a line to this file. */
 function givenNames() {
   const names = new Map();
   let text = '';
@@ -68,7 +68,7 @@ function givenNames() {
   for (const line of text.split('\n')) {
     try {
       const { id, thread_name: message } = JSON.parse(line);
-      names.set(id, eventTitle({ type: 'user_message', message }));
+      names.set(id, [...names.get(id) || [], eventTitle({ type: 'user_message', message })]);
     } catch {}
   }
   return names;
@@ -183,9 +183,11 @@ function sessionRow(rollouts, names) {
   const sum = values => values.reduce((a, b) => a + b, 0);
   const turns = new Set(files.flatMap(f => [...f.turns]));
   const durations = new Map(files.flatMap(f => [...f.durations]));
+  // Codex gives a fork the name its parent has at that moment, which would show the same title twice.
+  const name = names.get(id)?.at(-1);
+  const inherited = names.get(meta.forked_from_id)?.includes(name);
   const row = [`codex-${id}`, formatStamp(started), path.basename(meta.cwd) || 'codex',
-    // Codex gives a fork the name of its parent, which would show the same title twice.
-    (names.get(id) !== names.get(meta.forked_from_id) && names.get(id)) || files.find(f => f.title)?.title || `Codex · ${sessionName(meta)}`,
+    (!inherited && name) || files.find(f => f.title)?.title || `Codex · ${sessionName(meta)}`,
     // Ponytail 5.4.0's board drops a row whose turns or agent_minutes is empty, so none is ever left empty.
     '', turns.size, (sum([...turns].map(t => durations.get(t) || 0)) / 60000).toFixed(1),
     // The level "import" is Ponytail's mark for a row without test data; without it the board says that no tests were run.
