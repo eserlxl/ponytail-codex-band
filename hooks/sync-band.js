@@ -37,7 +37,8 @@ function ponytailInstalls() {
 }
 
 function installedPonytail() {
-  return process.env.PONYTAIL_PLUGIN_DIR || ponytailInstalls().find(install => install.complete)?.dir;
+  // Without a complete install, the board loader says what the newest one lacks.
+  return process.env.PONYTAIL_PLUGIN_DIR || ponytailInstalls().sort((a, b) => b.complete - a.complete)[0]?.dir;
 }
 
 function validUsage(value) {

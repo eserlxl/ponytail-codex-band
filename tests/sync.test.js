@@ -719,6 +719,12 @@ export function boardHtml(tasks: string[], now: number) { return '<h1>' + logo +
   const override = path.join(dir, 'override');
   writeBoard(override, 'Override board');
   checkBoard('Override board', { ...env, PONYTAIL_PLUGIN_DIR: override });
+
+  // When an update moved the board files and no other install is left, the reason names that install.
+  const bare = path.join(dir, 'bare');
+  for (const version of ['1.14.0', '1.15.0']) fs.mkdirSync(path.join(bare, '.claude', cachePath, version), { recursive: true });
+  const output = execFileSync(process.execPath, ['--no-warnings', script, '--import'], { env: { ...env, HOME: bare, CODEX_HOME: bare }, timeout: 5000, encoding: 'utf8' });
+  assert.match(JSON.parse(output).templateError, /^Ponytail board sources missing under .*1\.15\.0/);
 });
 
 test('history import skips legacy forks, truncates user titles to 100 chars, and sums turn durations', t => {
