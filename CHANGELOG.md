@@ -18,7 +18,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - `npm run compat` also fails if a Ponytail no longer waits for the shared lock. Before, it noticed that only when a row happened to get lost.
 - `bump-version.sh --gate` runs `npm run compat` after the tests.
 - `--import` names each session or file it leaves out and says why, such as a session without token usage. Started in a terminal without an option, the command says what it expects; before, it waited for input without a word.
-- When a hook cannot write the board, Codex shows the reason, such as a ledger that cannot be read. Before, it showed only "hook exited with code 1".
+- When a hook cannot write the board, Codex (but not `codex exec`) shows the reason, such as a ledger that cannot be read. Before, it showed only "hook exited with code 1".
 - The plain table says in its header why Ponytail's template was not used, if a Ponytail is installed.
 - Ponytail's board shows a dash under Tests for a Codex session, whose test results the plugin does not know; before, it said "not run". Existing rows change at the session's next turn or the next `--import`, if its session file still exists.
 
@@ -35,7 +35,7 @@ All notable changes to `ponytail-codex-band` are documented in this file.
 - `npm run compat` reports a Ponytail that moved a file or throws as a `FAIL` line and goes on with the next install; before, it stopped with a stack trace.
 - Subagents and interrupted turns are recorded when they end, through Codex's `SubagentStop` and `Interrupt` hooks; before, they were missing until the next `--import`. Codex asks you to review the plugin's hooks again after this update, so approve all three on the `/hooks` screen.
 - The duration includes the turn that just ended and interrupted turns. Before, the hook left out the last turn, so a session with one turn stayed at 0.0 minutes until the next `--import`, and an interrupted turn was never counted.
-- A forked session's row holds only what the fork itself used. Before, it also included every token of the session it was forked from: a session, a fork of it and a fork of that fork that used 700 tokens together were recorded as 400, 500 and 600. The next `--import` corrects such a row if its session file still exists.
+- A forked session's row holds only what the fork itself used. Before, it also included every token of the session it was forked from: a session, a fork of it and a fork of that fork that used 700 tokens together were recorded as 400, 500 and 600. The session's next turn or `--import` corrects such a row, if its session file still exists.
 - A session keeps counting after you go back to an earlier prompt. Codex continues it in a second file, which was skipped, so all later turns were missing.
 - A session that began under a Codex version without per-response usage records and went on under a newer one counts all of its turns; before, only the newer ones.
 - `npm run compat` also removes its temporary folders when Ctrl-C stops it.

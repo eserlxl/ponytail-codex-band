@@ -37,6 +37,7 @@ When a check fails, these are the places to look:
 - **Lock:** the shared `.agy-band.lock` in the ledger directory, its `pid:ms:seq` token, its 15-second stale and 5-minute hold rules, and temp files named `<file>.tmp.<pid>.<ms>.<seq>`. Ponytail 5.4.0's `hooks/band/ledger.js` releases the lock by setting its mtime to 1980 instead of deleting it.
 - **Codex hook input:** `transcript_path` and `session_id`, or `agent_transcript_path` and `agent_id` for a subagent, and `turn_id`.
 - **Codex session files:** their names (`rollout-<time>-<session ID>.jsonl`, with `_<file ID>` after going back), and the records `session_meta`, `token_usage_record`, `turn_context`, `token_count`, `task_started`, `task_complete`, `turn_aborted`, `user_message` and `item_completed`.
+- **Codex session names:** `session_index.jsonl` in `$CODEX_HOME`, one line per naming with the session's `id` and `thread_name`.
 - **Install locations:** `plugins/cache/ponytail/ponytail/<version>` under `$CLAUDE_CONFIG_DIR`, `~/.claude` and `$CODEX_HOME`, with the version read from `package.json`.
 
 When the board check fails, `--import` also prints a `templateError` field next to `renderer` saying why the template was not used, and the header of the plain table says it too.

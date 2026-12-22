@@ -23,13 +23,13 @@ codex plugin add ponytail-codex-band@ponytail-codex-band
 
 Open a new Codex session and trust the plugin's three hooks, `Stop`, `SubagentStop` and `Interrupt`, when Codex asks you to review them or on the `/hooks` screen. They update a session's row when a turn completes or you interrupt it, and a subagent's row when it finishes. [Codex hook documentation](https://developers.openai.com/codex/hooks)
 
-**After every plugin update, Codex does not run the hooks until you trust them again.** Installed from GitHub, the plugin can update by itself when Codex starts. An import of [past sessions](#past-sessions) brings back the turns missed in between.
+**After every plugin update, Codex does not run the hooks until you trust them again.** Installed from GitHub, the plugin can update by itself when Codex starts; `codex plugin marketplace upgrade ponytail-codex-band` does it at once. An import of [past sessions](#past-sessions) brings back the turns missed in between.
 
 To install from a clone instead, run `codex plugin marketplace add "$PWD"` in its directory, then the second command above. After a `git pull`, run that second command again to install the new version.
 
 ## Past sessions
 
-Invoke the `$ponytail-codex-import` skill inside Codex, or run in a clone of this repository:
+Invoke the `$ponytail-codex-band:ponytail-codex-import` skill inside Codex, or run in a clone of this repository:
 
 ```sh
 node --no-warnings hooks/sync-band.js --import
